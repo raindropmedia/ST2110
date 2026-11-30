@@ -1,4 +1,5 @@
 #include "core/Preview.h"
+#include "core/TestSignal.h"
 
 #include <cmath>
 #include <doctest/doctest.h>
@@ -162,4 +163,40 @@ TEST_CASE("Vorschau: Testton mit EBU-Kennung") {
     }
     CHECK(20.0 * std::log10(maxR) == doctest::Approx(-18.0).epsilon(0.01));
     CHECK(maxL > 0.1f);
+}
+
+TEST_CASE("convertPlanarToRgb: Testbild planar → RGB entspricht dem Testbild") {
+    const uint32_t w = 320, h = 180;
+    PlanarPatternGenerator gen(w, h, false, 10);
+    std::vector<uint16_t> y(gen.lumaSamples()), cb(gen.chromaSamples()), cr(gen.chromaSamples());
+    gen.render(y.data(), cb.data(), cr.data(), 0.5);
+    PreviewImage planar;
+    REQUIRE(convertPlanarToRgb(y.data(), cb.data(), cr.data(), w, h, true, false, 10, false, w, planar));
+    CHECK(planar.width == w);
+    CHECK(planar.height == h);
+    PreviewImage reference;
+    renderTestPattern(reference, w, h, 0.5, 0, false);
+    // Farbbalken in Zeile 5: Abweichung höchstens wenige Stufen (Chroma-Mittelung an Kanten ausgenommen)
+    int worst = 0;
+    for (uint32_t bar = 0; bar < 7; ++bar) {
+        const uint32_t x = (bar * 2 + 1) * w / 14; // Mitte des Balkens
+        for (int c = 0; c < 3; ++c) {
+            worst = std::max(worst,
+                             std::abs(planar.rgb[(5 * w + x) * 3 + c] - reference.rgb[(5 * w + x) * 3 + c]));
+        }
+    }
+    CHECK(worst <= 4);
+
+    // Verkleinern, Halbbild (Zeilen verdoppelt), 8 Bit RGB, ungültige Angaben
+    PreviewImage small;
+    REQUIRE(convertPlanarToRgb(y.data(), cb.data(), cr.data(), w, h, true, false, 10, true, 80, small));
+    CHECK(small.width == 80);
+    CHECK(small.height == (h * 2 + 3) / 4);
+    std::vector<uint16_t> g(16 * 4, 200), b(16 * 4, 100), r(16 * 4, 255);
+    PreviewImage rgb;
+    REQUIRE(convertPlanarToRgb(r.data(), g.data(), b.data(), 16, 4, false, true, 8, false, 16, rgb));
+    CHECK(rgb.rgb[0] == 255);
+    CHECK(rgb.rgb[1] == 200);
+    CHECK(rgb.rgb[2] == 100);
+    CHECK_FALSE(convertPlanarToRgb(nullptr, cb.data(), cr.data(), w, h, true, false, 10, false, w, rgb));
 }

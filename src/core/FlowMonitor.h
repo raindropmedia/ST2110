@@ -106,6 +106,10 @@ class FlowMonitor {
 
     // Vorschau (eigene Sperren, unabhängig von den Messwerten). Zeitbasis: clockNow().
     VideoPreview& videoPreview() { return videoPreview_; }
+    // Ob die Quelle für diesen Flow ein Vorschaubild liefern kann (JPEG XS: braucht den Decoder von
+    // SVT-JPEG-XS); die Oberfläche zeigt sonst einen Hinweis.
+    void setPreviewSupported(bool value) { previewSupported_ = value; }
+    bool previewSupported() const { return previewSupported_; }
     AudioPreview& audioPreview() { return audioPreview_; }
     double clockNow() const { return clock_(); }
 
@@ -216,6 +220,7 @@ class FlowMonitor {
     CounterState counters_;
 
     VideoPreview videoPreview_;
+    std::atomic<bool> previewSupported_{false};
     AudioPreview audioPreview_;
 };
 

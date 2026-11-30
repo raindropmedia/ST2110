@@ -247,6 +247,9 @@ void DemoSource::updatePreviewTargets() {
         const auto& g = *generators_[i];
         if (g.monitor && g.config.video) {
             targets.push_back({g.monitor, g.config.video->format, static_cast<int>(i)});
+        } else if (g.monitor && g.config.jxs) {
+            g.monitor->setPreviewSupported(true);
+            targets.push_back({g.monitor, g.config.jxs->format, static_cast<int>(i)});
         }
     }
     std::lock_guard lock(previewMutex_);

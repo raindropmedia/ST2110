@@ -124,6 +124,45 @@ bool convertRfc4175ToRgb(const uint8_t* frame, size_t frameBytes, uint32_t width
     return true;
 }
 
+bool convertPlanarToRgb(const uint16_t* y, const uint16_t* cb, const uint16_t* cr, uint32_t width,
+                        uint32_t height, bool chromaHalfWidth, bool rgb, int depth, bool field,
+                        uint32_t maxWidth, PreviewImage& out) {
+    if (y == nullptr || cb == nullptr || cr == nullptr || width < 2 || height == 0 || maxWidth < 2 ||
+        depth < 8 || depth > 16) {
+        return false;
+    }
+    const uint32_t step = std::max<uint32_t>(1, (width + maxWidth - 1) / maxWidth);
+    const uint32_t fullLines = field ? height * 2 : height;
+    out.width = (width + step - 1) / step;
+    out.height = (fullLines + step - 1) / step;
+    out.rgb.assign(static_cast<size_t>(out.width) * out.height * 3, 0);
+    const uint32_t chromaWidth = chromaHalfWidth ? width / 2 : width;
+    const int shift = depth - 8;
+    for (uint32_t oy = 0; oy < out.height; ++oy) {
+        const uint32_t srcLine = std::min(height - 1, (oy * step) / (field ? 2 : 1));
+        const uint16_t* yl = y + static_cast<size_t>(srcLine) * width;
+        const uint16_t* bl = cb + static_cast<size_t>(srcLine) * chromaWidth;
+        const uint16_t* rl = cr + static_cast<size_t>(srcLine) * chromaWidth;
+        uint8_t* dst = out.rgb.data() + static_cast<size_t>(oy) * out.width * 3;
+        for (uint32_t ox = 0; ox < out.width; ++ox, dst += 3) {
+            const uint32_t x = std::min(width - 1, ox * step);
+            const uint32_t cx = chromaHalfWidth ? x / 2 : x;
+            if (rgb) {
+                dst[0] = static_cast<uint8_t>(std::min<uint32_t>(255, yl[x] >> shift));
+                dst[1] = static_cast<uint8_t>(std::min<uint32_t>(255, bl[cx] >> shift));
+                dst[2] = static_cast<uint8_t>(std::min<uint32_t>(255, rl[cx] >> shift));
+            } else {
+                // Eingang auf 10 Bit bringen (die Tabellen rechnen mit 10 Bit)
+                const int y10 = depth >= 10 ? yl[x] >> (depth - 10) : yl[x] << (10 - depth);
+                const int b10 = depth >= 10 ? bl[cx] >> (depth - 10) : bl[cx] << (10 - depth);
+                const int r10 = depth >= 10 ? rl[cx] >> (depth - 10) : rl[cx] << (10 - depth);
+                yuvToRgb(tables(), std::min(1023, y10), std::min(1023, b10), std::min(1023, r10), dst);
+            }
+        }
+    }
+    return true;
+}
+
 void renderTestPattern(PreviewImage& out, uint32_t width, uint32_t height, double t, int variant,
                        bool glitch) {
     out.width = width;

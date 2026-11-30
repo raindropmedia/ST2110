@@ -42,6 +42,14 @@ bool encodeJpeg(PreviewImage& image, int quality);
 bool convertRfc4175ToRgb(const uint8_t* frame, size_t frameBytes, uint32_t width, uint32_t lines, bool field,
                          uint32_t maxWidth, PreviewImage& out);
 
+// Wandelt planare Ebenen (16-Bit-Wörter, Wert in den unteren Bits; YCbCr 4:2:2 mit halber Chromabreite,
+// YCbCr 4:4:4 oder RGB) nach RGB und verkleinert durch Auslassen auf höchstens maxWidth. YCbCr: BT.709,
+// begrenzter Bereich; RGB: voller Bereich. height = Zeilen der Ebenen (bei Halbbildern die halbe Höhe, field
+// verdoppelt sie).
+bool convertPlanarToRgb(const uint16_t* y, const uint16_t* cb, const uint16_t* cr, uint32_t width,
+                        uint32_t height, bool chromaHalfWidth, bool rgb, int depth, bool field,
+                        uint32_t maxWidth, PreviewImage& out);
+
 // Testbild für die Demo: Farbbalken (75 %), Grautreppe, bewegtes Quadrat; variant verschiebt den
 // Farbton (unterscheidbare Kameras), glitch zeichnet schwarze Störzeilen (Paketverlust).
 void renderTestPattern(PreviewImage& out, uint32_t width, uint32_t height, double timeSec, int variant,

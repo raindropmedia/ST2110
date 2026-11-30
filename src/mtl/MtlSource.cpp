@@ -4,6 +4,7 @@
 #include "core/TestSender.h"
 #include "core/TestSignal.h"
 #ifdef ST2110_WITH_SVT_JPEGXS
+#include "jxs/JxsDecoder.h"
 #include "jxs/JxsEncoder.h"
 #endif
 
@@ -830,6 +831,7 @@ class PreviewWorker {
         size_t bytes;
         uint32_t width;
         uint32_t height;
+        bool jxs = false; // Codestream von st22_rx (sonst RFC-4175-Bild von st20_rx)
     };
     PreviewWorker() : thread_([this] { run(); }) {}
     ~PreviewWorker() {
@@ -873,6 +875,12 @@ struct FlowSession {
     bool passKnown = false;
     PreviewWorker* previewWorker = nullptr;
     std::atomic<bool> previewBusy{false}; // ein Rahmen liegt beim PreviewWorker
+#ifdef ST2110_WITH_SVT_JPEGXS
+    // Nur vom PreviewWorker benutzt: Decoder und Kopie des Codestreams (MTL bekommt den Puffer sofort
+    // zurück).
+    std::unique_ptr<JxsDecoder> jxsDecoder;
+    std::vector<uint8_t> jxsCopy;
+#endif
 
     // --- Rückrufe aus dem Datenpfad von MTL (kurz halten) ---
 
@@ -966,8 +974,19 @@ struct FlowSession {
 
     // ST 2110-22: vollständige Bilder interessieren nicht (die Messung läuft über die Pakete), Puffer
     // zurückgeben.
-    static int onJxsFrame(void* priv, void* frame, struct st22_rx_frame_meta*) {
+    static int onJxsFrame(void* priv, void* frame, struct st22_rx_frame_meta* meta) {
         auto* self = static_cast<FlowSession*>(priv);
+#ifdef ST2110_WITH_SVT_JPEGXS
+        // Vorschau angefordert: den Codestream an den PreviewWorker geben (dekodiert dort).
+        if (self->previewWorker != nullptr && meta->status == ST_FRAME_STATUS_COMPLETE &&
+            meta->frame_total_size > 0 && self->monitor->videoPreview().due(self->monitor->clockNow()) &&
+            !self->previewBusy.exchange(true)) {
+            self->previewWorker->push({self, frame, meta->frame_total_size, 0, 0, true});
+            return 0;
+        }
+#else
+        (void)meta;
+#endif
         st22_rx_put_framebuff(self->jxs, frame);
         return 0;
     }
@@ -1064,6 +1083,33 @@ void PreviewWorker::run() {
             jobs_.pop_front();
         }
         FlowSession& s = *job.session;
+        if (job.jxs) {
+#ifdef ST2110_WITH_SVT_JPEGXS
+            const PreviewSettings settings = s.monitor->videoPreview().settings();
+            s.jxsCopy.assign(static_cast<const uint8_t*>(job.frame),
+                             static_cast<const uint8_t*>(job.frame) + job.bytes);
+            st22_rx_put_framebuff(s.jxs, job.frame);
+            if (!s.jxsDecoder) {
+                s.jxsDecoder = std::make_unique<JxsDecoder>();
+            }
+            JxsPicture picture;
+            std::string error;
+            PreviewImage image;
+            const bool interlaced = s.monitor->config().jxs->format.interlaced;
+            if (s.jxsDecoder->decode(s.jxsCopy.data(), s.jxsCopy.size(), settings.maxWidth, picture, error) &&
+                convertPlanarToRgb(picture.plane[0].data(), picture.plane[1].data(), picture.plane[2].data(),
+                                   picture.width, picture.height,
+                                   picture.format == JxsPicture::Format::Yuv422,
+                                   picture.format == JxsPicture::Format::Rgb, picture.depth, interlaced,
+                                   settings.maxWidth, image) &&
+                encodeJpeg(image, settings.quality)) {
+                image.rgb = {};
+                s.monitor->videoPreview().put(std::move(image), s.monitor->clockNow());
+            }
+            s.previewBusy = false;
+#endif
+            continue;
+        }
         const auto& format = s.monitor->config().video->format;
         const size_t lineBytes = static_cast<size_t>(job.width) / 2 * 5;
         const auto lines =
@@ -1291,6 +1337,9 @@ struct MtlSource::Impl {
             ops.flags = ST22_RX_FLAG_DISABLE_BOXES | ST22_RX_FLAG_RECEIVE_INCOMPLETE_FRAME;
             ops.notify_frame_ready = &FlowSession::onJxsFrame;
             ops.notify_rtp_packet = &FlowSession::onJxsPacket;
+#ifdef ST2110_WITH_SVT_JPEGXS
+            session.monitor->setPreviewSupported(true);
+#endif
             session.jxs = st22_rx_create(mtl, &ops);
             if (session.jxs == nullptr) {
                 error = "st22_rx_create fehlgeschlagen (Auflösung, Adresse oder Queues prüfen; Details im "

@@ -754,7 +754,7 @@
     const allowed = {
       flows: true, txgen: true, system: true, ptp: true, events: true,
       system10: !!kind, overview: kind === 'video' || kind === 'audio', counters: kind === 'video' || kind === 'audio',
-      redundancy: kind === 'video' || kind === 'audio', preview: kind === 'video' || kind === 'audio',
+      redundancy: kind === 'video' || kind === 'audio', preview: kind === 'video' || kind === 'audio' || kind === 'jxs',
       video: kind === 'video', profile: kind === 'video', audio: kind === 'audio', anc: kind === 'anc', hbrmt: kind === 'hbrmt', jxs: kind === 'jxs',
     };
     document.querySelectorAll('#tabs button[data-tab]').forEach(b => {
@@ -1570,9 +1570,11 @@
 
   function renderPreviewCards(s) {
     const kind = s.flow ? s.flow.kind : null;
-    $('videoPreviewCard').hidden = kind !== 'video';
+    $('videoPreviewCard').hidden = kind !== 'video' && kind !== 'jxs';
     if (kind === 'video' && s.video && s.video.pixelFormat && !s.video.pixelFormat.previewSupported) {
       $('previewOverlay').textContent = `Vorschau nur für YCbCr-4:2:2 10 Bit (Flow: ${s.video.pixelFormat.name})`;
+    } else if (kind === 'jxs' && s.jxs && !s.jxs.previewSupported) {
+      $('previewOverlay').textContent = 'Vorschau für JPEG XS braucht ein Programm, das mit SVT-JPEG-XS gebaut wurde (scripts/install-svt-jpegxs.sh)';
     }
     $('audioPreviewCard').hidden = kind !== 'audio';
     $('noPreview').hidden = !!kind;
@@ -1591,8 +1593,8 @@
     preview.from = 0;
     preview.lastSeq = 0;
     if (state.tab !== 'preview') return;
-    if (kind === 'video') {
-      $('videoPreviewInfo').textContent = `${s.flow.label} · ${s.video.format}`;
+    if (kind === 'video' || kind === 'jxs') {
+      $('videoPreviewInfo').textContent = `${s.flow.label} · ${kind === 'jxs' ? 'JPEG XS ' + (s.jxs.flowFormat || '') : s.video.format}`;
       preview.shown = [];
       preview.bytes = [];
       videoLoop(preview.videoRun);

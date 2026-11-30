@@ -679,6 +679,7 @@ json FlowMonitor::jxsSnapshot(const SnapshotData& d, double windowSec) const {
     out["flows"] = flows;
     out["format"] = out.contains("format") && !out["format"].is_null() ? out["format"] : json(nullptr);
     out["flowFormat"] = a.format.name();
+    out["previewSupported"] = previewSupported_.load();
     return out;
 }
 

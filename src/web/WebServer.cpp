@@ -152,8 +152,8 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
     });
     s.Get("/api/preview/video", [this](const httplib::Request& req, httplib::Response& res) {
         auto flow = hub_.flow(req.get_param_value("flow"));
-        if (!flow || !flow->config().video) {
-            sendJson(res, json{{"error", "Kein Videoflow mit dieser ID"}}, 404);
+        if (!flow || (!flow->config().video && !flow->config().jxs)) {
+            sendJson(res, json{{"error", "Kein Video- oder JPEG-XS-Flow mit dieser ID"}}, 404);
             return;
         }
         PreviewSettings settings;
