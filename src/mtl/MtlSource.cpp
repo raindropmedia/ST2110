@@ -724,6 +724,9 @@ struct FlowSession {
     std::shared_ptr<FlowMonitor> monitor;
     st20_rx_handle video = nullptr;
     st40_rx_handle anc = nullptr;
+    // ST 2110-22 (JPEG XS): st22_rx auf Frame-Ebene im Codestream-Modus; die Pakete mit Ankunftszeit kommen
+    // über den Rückruf notify_rtp_packet (MTL-Patch 0004), die Bilder gibt der Rückruf sofort zurück.
+    st22_rx_handle jxs = nullptr;
     // ST 2022-6: RTP-Passthrough über eine st20-Sitzung auf RTP-Ebene; ein Thread holt die Pakete ab.
     st20_rx_handle hbrmt = nullptr;
     std::atomic<bool> hbrmtStop{false};
@@ -823,6 +826,22 @@ struct FlowSession {
         return 0;
     }
 
+    // ST 2110-22: vollständige Bilder interessieren nicht (die Messung läuft über die Pakete), Puffer
+    // zurückgeben.
+    static int onJxsFrame(void* priv, void* frame, struct st22_rx_frame_meta*) {
+        auto* self = static_cast<FlowSession*>(priv);
+        st22_rx_put_framebuff(self->jxs, frame);
+        return 0;
+    }
+
+#ifdef ST22_RX_PACKET_HOOK
+    static void onJxsPacket(void* priv, enum mtl_session_port, const void* rtp, uint16_t len, uint64_t ns,
+                            bool hw) {
+        auto* self = static_cast<FlowSession*>(priv);
+        self->monitor->onJxsPacket(static_cast<const uint8_t*>(rtp), len, ns, hw);
+    }
+#endif
+
     // ST 2022-6: Der Rückruf läuft im Datenpfad von MTL; die Pakete holt hbrmtLoop() ab.
     static int onHbrmtReady(void*) { return 0; }
 
@@ -882,6 +901,10 @@ struct FlowSession {
         if (anc != nullptr) {
             st40_rx_free(anc);
             anc = nullptr;
+        }
+        if (jxs != nullptr) {
+            st22_rx_free(jxs);
+            jxs = nullptr;
         }
         if (audio != nullptr) {
             st30_rx_free(audio);
@@ -1105,6 +1128,43 @@ struct MtlSource::Impl {
                 return false;
             }
             return true;
+        }
+        if (c.jxs) {
+#ifdef ST22_RX_PACKET_HOOK
+            const auto& j = *c.jxs;
+            struct st22_rx_ops ops {};
+            ops.name = c.id.c_str();
+            ops.priv = &session;
+            if (!fillPorts(ops, j.primary, j.redundant, error)) {
+                return false;
+            }
+            ops.type = ST22_TYPE_FRAME_LEVEL;
+            ops.pack_type = ST22_PACK_CODESTREAM;
+            ops.pacing = ST21_PACING_NARROW;
+            ops.width = j.format.width;
+            ops.height = j.format.height;
+            ops.fps = toMtlFps(j.format.rate);
+            ops.interlaced = j.format.interlaced;
+            ops.fmt = ST20_FMT_YUV_422_10BIT; // Platzhalter, MTL wertet den Codestream nicht aus
+            ops.payload_type = j.payloadType;
+            ops.framebuff_cnt = 3;
+            // höchstens 12 Bit je Pixel (Sublevel 12bpp) plus Reserve
+            ops.framebuff_max_size = static_cast<size_t>(j.format.width) * j.format.height * 3 / 2 + 65536;
+            ops.flags = ST22_RX_FLAG_DISABLE_BOXES | ST22_RX_FLAG_RECEIVE_INCOMPLETE_FRAME;
+            ops.notify_frame_ready = &FlowSession::onJxsFrame;
+            ops.notify_rtp_packet = &FlowSession::onJxsPacket;
+            session.jxs = st22_rx_create(mtl, &ops);
+            if (session.jxs == nullptr) {
+                error = "st22_rx_create fehlgeschlagen (Auflösung, Adresse oder Queues prüfen; Details im "
+                        "MTL-Log).";
+                return false;
+            }
+            return true;
+#else
+            error = "MTL ohne ST22-Paket-Rückruf gebaut: JPEG XS lässt sich nicht messen (patches/mtl, Patch "
+                    "0004).";
+            return false;
+#endif
         }
         if (c.hbrmt) {
             // ST 2022-6 kennt MTL nicht; RTP-Passthrough: MTL prüft Payload-Typ, reiht die RTP-Pakete in

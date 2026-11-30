@@ -35,6 +35,15 @@ struct PacketInfo {
     // Zeilensegmente des Pakets: Anzahl (mehrere = GPM, Segment setzt sich in der nächsten Zeile fort), Länge
     // des ersten sowie Zeile, Versatz und Länge des letzten Segments.
     uint8_t segments = 0;
+    // JPEG XS (RFC 9134): Nutzdaten beginnen hinter dem 4-Byte-Kopf mit SOC (0xFF10), und der Kopf ist
+    // stimmig (K/T/I gültig); Auflösung, Profil und Level aus dem Codestream-Kopf, falls vollständig erfasst.
+    bool jxsStart = false;
+    uint16_t jxsWidth = 0;
+    uint16_t jxsHeight = 0;
+    uint16_t jxsPpih = 0;
+    uint16_t jxsPlev = 0;
+    uint8_t jxsComponents = 0;
+    uint8_t jxsBitDepth = 0;
     uint16_t firstLength = 0;
     uint16_t lastRow = 0;
     uint16_t lastOffset = 0;

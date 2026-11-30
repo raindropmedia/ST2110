@@ -1,5 +1,7 @@
 #include "core/FlowTable.h"
 
+#include "core/JpegXs.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -41,6 +43,19 @@ std::optional<PacketTime> ptimeFromPps(double pps) {
 } // namespace
 
 std::string DiscoveredFlow::formatGuess() const {
+    if (jxs) {
+        std::string text = "JPEG XS";
+        if (video) {
+            text += " " + video->name();
+        } else if (jxsWidth != 0) {
+            text += " " + std::to_string(jxsWidth) + "x" + std::to_string(jxsHeight);
+        }
+        const std::string profile = jxsProfileName(jxsPpih);
+        if (!profile.empty()) {
+            text += " " + profile;
+        }
+        return text;
+    }
     if (video) {
         return video->name();
     }
@@ -105,6 +120,17 @@ void FlowTable::observe(const PacketInfo& p, double now, uint32_t count, uint64_
             }
             e.clockRefTs = p.timestamp;
             e.clockRefTime = now;
+        }
+        if (p.jxsStart) {
+            e.jxsStarts += count;
+            if (p.jxsWidth != 0) {
+                e.jxsWidth = p.jxsWidth;
+                e.jxsHeight = p.jxsHeight;
+                e.jxsPpih = p.jxsPpih;
+                e.jxsPlev = p.jxsPlev;
+                e.jxsComponents = p.jxsComponents;
+                e.jxsBitDepth = p.jxsBitDepth;
+            }
         }
         if (p.rfc4175) {
             if (p.segments > 1) {
@@ -186,6 +212,32 @@ void FlowTable::classify(Entry& e) const {
         return;
     }
     f.kind = "rtp";
+    f.jxs = false;
+    // JPEG XS: Bildanfänge mit SOC, etwa einer je Marker (bei 90 kHz Takt, kein RFC-4175-Strom)
+    if (e.jxsStarts >= 3 && e.rfcPackets * 2 < f.packets && (f.clockRate == 90000 || f.clockRate == 0) &&
+        e.markers > 0 && e.jxsStarts * 10 >= e.markers * 8) {
+        f.kind = "jxs";
+        f.jxs = true;
+        f.jxsWidth = e.jxsWidth;
+        f.jxsHeight = e.jxsHeight;
+        f.jxsPpih = e.jxsPpih;
+        f.jxsPlev = e.jxsPlev;
+        f.jxsComponents = e.jxsComponents;
+        f.jxsBitDepth = e.jxsBitDepth;
+        const double hz = e.tickCount > 0
+                              ? 90000.0 * static_cast<double>(e.tickCount) / static_cast<double>(e.tickSum)
+                              : f.markersPerSec;
+        if (e.jxsWidth != 0) {
+            VideoFormat v;
+            v.width = e.jxsWidth;
+            v.height = e.jxsHeight;
+            if (auto rate = rateFromHz(hz)) {
+                v.rate = *rate;
+                f.video = v;
+            }
+        }
+        return;
+    }
     if (f.clockRate == 27000000) {
         f.kind = "hbrmt"; // ST 2022-6: RTP-Takt 27 MHz (Payload-Typ 98/99 laut Norm)
         return;
@@ -314,6 +366,14 @@ nlohmann::json discoveredFlowToJson(const DiscoveredFlow& f, double now, const s
         {"dscp", f.dscp},
         {"kind", f.kind},
         {"format", f.formatGuess().empty() ? json(nullptr) : json(f.formatGuess())},
+        {"jxs", f.jxs ? json{{"width", f.jxsWidth ? json(f.jxsWidth) : json(nullptr)},
+                             {"height", f.jxsHeight ? json(f.jxsHeight) : json(nullptr)},
+                             {"profile", jxsProfileName(f.jxsPpih)},
+                             {"level", jxsLevelName(f.jxsPlev)},
+                             {"sublevel", jxsSublevelName(f.jxsPlev)},
+                             {"components", f.jxsComponents},
+                             {"bitDepth", f.jxsBitDepth ? json(f.jxsBitDepth) : json(nullptr)}}
+                      : json(nullptr)},
         {"pixelFormat", f.pixelCandidates.empty() ? json(nullptr) : json(f.pixelCandidates.front().name())},
         {"pixelCandidates",
          [&] {

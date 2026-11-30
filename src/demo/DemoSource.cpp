@@ -2,6 +2,7 @@
 
 #include "core/AncAnalyzer.h"
 #include "core/HbrmtAnalyzer.h"
+#include "core/JpegXs.h"
 #include "core/Preview.h"
 
 #include <algorithm>
@@ -42,6 +43,9 @@ double epochNs(const FlowConfig& c) {
     }
     if (c.anc) {
         return framePeriodNs(c.anc->format.rate);
+    }
+    if (c.jxs) {
+        return framePeriodNs(c.jxs->format.rate);
     }
     if (c.hbrmt) {
         return kDemoHbrmtPeriodNs;
@@ -581,6 +585,118 @@ void DemoSource::emitHbrmt(Generator& g, uint64_t frame, const SenderFaults& fau
     g.counters.paths[0].packets += dpf;
 }
 
+// Demo-JPEG-XS: 1080p25, 2 Bit je Pixel (Main 422.10, Level 2k-1, Sublev2bpp), Codestream-Modus, gleichmäßig
+// über die Bildperiode verteilt (ST 2110-22 TPNL); der Inhalt nach dem Kopf ist Füllmaterial.
+void DemoSource::emitJxs(Generator& g, uint64_t frame, const SenderFaults& faults) {
+    const auto& f = g.config.jxs->format;
+    const double period = framePeriodNs(f.rate);
+    const auto epoch = static_cast<uint64_t>(static_cast<long double>(frame) * period);
+    const uint64_t frameBytes = static_cast<uint64_t>(f.width) * f.height * 2 / 8;
+    constexpr size_t kPayload = 1380;
+    const auto packets = static_cast<uint32_t>((frameBytes + kPayload - 1) / kPayload);
+    const uint32_t rtpTs = rtpTicks(epoch, 90000);
+    if (g.hbrmtBuffer.empty()) {
+        g.hbrmtBuffer.assign(12 + 4 + kPayload, 0);
+        g.hbrmtBuffer[0] = 0x80;
+        g.hbrmtBuffer[8] = 0x4A;
+        g.hbrmtBuffer[9] = 0x58;
+        g.hbrmtBuffer[10] = 0x53;
+        g.hbrmtBuffer[11] = 0x01;
+    }
+    auto& b = g.hbrmtBuffer;
+    JxsCodestreamInfo info;
+    info.ppih = 0x3540;                // Main 422.10
+    info.plev = (0x0004 << 10) | 0x03; // 2k-1, Sublev2bpp
+    info.width = static_cast<uint16_t>(f.width);
+    info.height = static_cast<uint16_t>(f.height);
+    info.components = 3;
+    info.bitDepth = 10;
+    info.sx[0] = 1;
+    info.sy[0] = 1;
+    info.sx[1] = 2;
+    info.sy[1] = 1;
+    info.sx[2] = 2;
+    info.sy[2] = 1;
+    info.nlx = 5;
+    info.nly = 2;
+    info.fq = 8;
+    info.bw = 20;
+    info.sliceHeightPrecincts = 4;
+    info.codestreamBytes = static_cast<uint32_t>(frameBytes);
+    const std::vector<uint8_t> header = buildJxsCodestreamHeader(info);
+    auto put32 = [&](size_t at, uint32_t v) {
+        for (int i = 0; i < 4; ++i) {
+            b[at + static_cast<size_t>(i)] = static_cast<uint8_t>(v >> (24 - 8 * i));
+        }
+    };
+    PacketInfo disc;
+    disc.srcIp = kSenderIp;
+    disc.dstIp = ipOf(g.config.primary().ip);
+    disc.srcPort = 10000;
+    disc.dstPort = g.config.primary().udpPort;
+    disc.dscp = 34;
+    disc.rtp = true;
+    disc.payloadType = g.config.payloadType();
+    disc.ssrc = 0x4A585301;
+    disc.timestamp = rtpTs;
+    disc.wireBytes = 12 + 4 + kPayload + 42;
+    disc.rtpPayload = static_cast<uint16_t>(4 + kPayload);
+    for (uint32_t i = 0; i < packets; ++i) {
+        const bool last = i + 1 == packets;
+        const uint16_t seq = static_cast<uint16_t>(g.sequence++);
+        b[1] = static_cast<uint8_t>((last ? 0x80 : 0x00) | (g.config.payloadType() & 0x7F));
+        b[2] = static_cast<uint8_t>(seq >> 8);
+        b[3] = static_cast<uint8_t>(seq);
+        put32(4, rtpTs);
+        // RFC 9134: T=1, K=0, L, I=0, F-Zähler | SEP-Zähler | P-Zähler
+        const uint32_t sep = i / 2048;
+        const uint32_t pc = i % 2048;
+        const uint32_t fc = static_cast<uint32_t>(frame & 0x1F);
+        const uint32_t w = (1u << 31) | ((last ? 1u : 0u) << 29) | (fc << 22) | (sep << 11) | pc;
+        put32(12, w);
+        size_t payloadBytes = kPayload;
+        if (i == 0) {
+            std::copy(header.begin(), header.end(), b.begin() + 16);
+        } else {
+            b[16] = 0x00;
+            b[17] = 0x00;
+        }
+        if (last) {
+            const uint64_t rest = frameBytes - static_cast<uint64_t>(packets - 1) * kPayload;
+            payloadBytes = static_cast<size_t>(rest);
+        }
+        const size_t total = 12 + 4 + payloadBytes;
+        ++g.packetCounter;
+        const bool lost = faults.lossRate > 0 && g.packetCounter % 2000 == 0;
+        // Erkennung: Bildanfang (SOC) und letztes Paket stellvertretend für das Bild
+        if (i == 0 || last) {
+            disc.sequence = seq;
+            disc.marker = last;
+            disc.jxsStart = i == 0;
+            disc.jxsWidth = i == 0 ? info.width : 0;
+            disc.jxsHeight = i == 0 ? info.height : 0;
+            disc.jxsPpih = info.ppih;
+            disc.jxsPlev = info.plev;
+            disc.jxsComponents = 3;
+            disc.jxsBitDepth = 10;
+            hub_.onDiscoveredPacket(disc, 1);
+            disc.jxsStart = false;
+        }
+        if (!g.monitor || lost) {
+            continue;
+        }
+        const uint64_t arrival = epoch + 200'000 + static_cast<uint64_t>(period * 0.98 * i / packets) +
+                                 (g.packetCounter % 5) * 1'000;
+        g.monitor->onJxsPacket(b.data(), total, arrival, true);
+        if (i == 0) {
+            // der Rest des ersten Pakets bleibt für die folgenden Pakete wieder Füllmaterial
+            std::fill(b.begin() + 16,
+                      b.begin() + 16 + static_cast<std::ptrdiff_t>(std::min(header.size(), kPayload)), 0);
+        }
+    }
+    g.counters.paths[0].packets += packets;
+}
+
 void DemoSource::previewAudio(Generator& g, uint64_t firstPacket, uint64_t packets) {
     if (!g.monitor || !g.monitor->audioPreview().wanted(g.monitor->clockNow())) {
         return;
@@ -638,6 +754,10 @@ void DemoSource::run() {
                 } else if (g.config.hbrmt) {
                     for (; g.next + 1 < last && !stop_; ++g.next) {
                         emitHbrmt(g, g.next, faults);
+                    }
+                } else if (g.config.jxs) {
+                    for (; g.next + 1 < last && !stop_; ++g.next) {
+                        emitJxs(g, g.next, faults);
                     }
                 } else {
                     const uint64_t first = g.next;

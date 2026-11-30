@@ -34,7 +34,7 @@
   // ANC und ST 2022-6 kennen kein narrow/wide: ok, Warnung, Fehler (JSON: ok/warn/failed bzw. narrow/wide/failed im Flow-Überblick)
   const plainVerdict = { ok: 'in Ordnung', warn: 'Warnung', failed: 'Fehler', narrow: 'in Ordnung', wide: 'Warnung' };
   const plainClass = { ok: 'narrow', warn: 'wide', failed: 'failed', narrow: 'narrow', wide: 'wide' };
-  const isPlainKind = (k) => k === 'anc' || k === 'hbrmt';
+  const isPlainKind = (k) => k === 'anc' || k === 'hbrmt' || k === 'jxs';
   const ptpLabel = { locked: 'eingerastet', syncing: 'nicht eingerastet', nosync: 'kein Sync' };
   const us = (ns) => (ns === null || ns === undefined) ? null : ns / 1000;
 
@@ -161,6 +161,7 @@
       snap.audio = f && f.audio ? f.audio : null;
       snap.anc = f && f.anc ? f.anc : null;
       snap.hbrmt = f && f.hbrmt ? f.hbrmt : null;
+      snap.jxs = f && f.jxs ? f.jxs : null;
       snap.counters = { video: f && f.kind === 'video' ? f.counters : null, audio: f && f.kind === 'audio' ? f.counters : null };
       updateRates(snap);
       state.snap = snap;
@@ -233,6 +234,7 @@
       case 'overview': renderOverview(s); break;
       case 'anc': renderAnc(s); break;
       case 'hbrmt': renderHbrmt(s); break;
+      case 'jxs': renderJxs(s); break;
       case 'system10': renderSystem10(s); break;
       case 'preview': renderPreviewCards(s); break;
       case 'video': renderVideo(s); break;
@@ -252,6 +254,7 @@
     if (s.video) parts.push(s.video.format);
     if (s.audio) parts.push(s.audio.format);
     if (s.anc) parts.push('Zusatzdaten ' + s.anc.format);
+    if (s.jxs) parts.push('JPEG XS ' + s.jxs.flowFormat);
     if (s.hbrmt && s.hbrmt.header) parts.push('ST 2022-6 ' + s.hbrmt.header.frameName);
     parts.push(`Laufzeit ${fmtDuration(s.uptimeSec)}`);
     $('subtitle').textContent = parts.join(' · ');
@@ -271,6 +274,7 @@
       chips.push(chip(v || '', `Ton ${p}`, v ? verdictLabel[v] : '–'));
     }
     if (s.anc) chips.push(chip(s.anc.verdict ? plainClass[s.anc.verdict] : '', 'Zusatzdaten', s.anc.verdict ? plainVerdict[s.anc.verdict] : '–'));
+    if (s.jxs) chips.push(chip(s.jxs.verdict ? plainClass[s.jxs.verdict] : '', 'JPEG XS', s.jxs.verdict ? plainVerdict[s.jxs.verdict] : '–'));
     if (s.hbrmt) chips.push(chip(s.hbrmt.verdict ? plainClass[s.hbrmt.verdict] : '', 'ST 2022-6', s.hbrmt.verdict ? plainVerdict[s.hbrmt.verdict] : '–'));
     if (s.ptpEnabled || s.demo) {
       const off = s.ptp.lastDeltaNs;
@@ -720,7 +724,7 @@
   }
 
   // ---------- Flows ----------
-  const kindLabel = { video: 'Video', audio: 'Ton', anc: 'Zusatzdaten', hbrmt: 'ST 2022-6', ptp: 'PTP', sap: 'SAP', rtp: 'RTP', udp: 'UDP' };
+  const kindLabel = { video: 'Video', audio: 'Ton', anc: 'Zusatzdaten', hbrmt: 'ST 2022-6', jxs: 'JPEG XS', ptp: 'PTP', sap: 'SAP', rtp: 'RTP', udp: 'UDP' };
   const order = { failed: 3, wide: 2, narrow: 1 };
 
   function worstVerdict(f) {
@@ -751,13 +755,13 @@
       flows: true, txgen: true, system: true, ptp: true, events: true,
       system10: !!kind, overview: kind === 'video' || kind === 'audio', counters: kind === 'video' || kind === 'audio',
       redundancy: kind === 'video' || kind === 'audio', preview: kind === 'video' || kind === 'audio',
-      video: kind === 'video', profile: kind === 'video', audio: kind === 'audio', anc: kind === 'anc', hbrmt: kind === 'hbrmt',
+      video: kind === 'video', profile: kind === 'video', audio: kind === 'audio', anc: kind === 'anc', hbrmt: kind === 'hbrmt', jxs: kind === 'jxs',
     };
     document.querySelectorAll('#tabs button[data-tab]').forEach(b => {
       b.disabled = !allowed[b.dataset.tab];
       b.title = b.disabled ? (kind ? 'passt nicht zum gewählten Flow' : 'kein Flow gewählt') : '';
     });
-    if (!allowed[state.tab]) showTab(kind === 'anc' ? 'anc' : kind === 'hbrmt' ? 'hbrmt' : kind ? 'overview' : 'flows');
+    if (!allowed[state.tab]) showTab(kind === 'anc' ? 'anc' : kind === 'hbrmt' ? 'hbrmt' : kind === 'jxs' ? 'jxs' : kind ? 'overview' : 'flows');
   }
 
   async function pollFlows() {
@@ -818,7 +822,7 @@
     $('discoveredTable').innerHTML = `<tr><th></th><th>Ziel</th><th>Quelle</th><th>Art</th><th>Format (geschätzt)</th><th>PT</th>
       <th>SSRC</th><th>Mbit/s</th><th>Pakete/s</th><th>Seq.-Fehler</th><th>DSCP</th><th>VLAN</th><th></th></tr>` +
       (list.length ? list.map((f, i) => {
-        const can = ['video', 'audio', 'anc', 'hbrmt'].includes(f.kind) && !f.monitored;
+        const can = ['video', 'audio', 'anc', 'hbrmt', 'jxs'].includes(f.kind) && !f.monitored;
         const status = f.monitored ? `<span class="tag on">überwacht</span>` :
           `<button class="btn small" data-action="monitor" data-index="${d.discovered.indexOf(f)}" ${can ? '' : 'disabled title="Art wird nicht unterstützt"'}>Überwachen</button>`;
         return `<tr class="${f.active ? '' : 'inactive'}"><td><span class="dot ${f.active ? 'ok' : ''}"></span></td>
@@ -1097,6 +1101,71 @@
       (last && last.anc.length ? last.anc.map(p => `<tr><td class="mono">0x${p.did.toString(16).toUpperCase().padStart(2, '0')} / 0x${p.sdid.toString(16).toUpperCase().padStart(2, '0')}</td>
         <td>${esc(p.name || 'unbekannt')}</td><td class="num">${p.line}</td><td class="num">${p.horiOffset}</td><td>${p.luma ? 'Luma (Y)' : 'Chroma (C)'}</td>
         <td class="num">${p.udwWords}</td></tr>`).join('') : '<tr><td colspan="6" class="empty">Das letzte Bild enthielt keine ANC-Pakete.</td></tr>');
+  }
+
+  // ---------- ST 2110-22 (JPEG XS) ----------
+  function renderJxs(s) {
+    const j = s.jxs;
+    if (!j) {
+      for (const k of ['jxsRate', 'jxsFrameBytes', 'jxsSend', 'jxsLatency', 'jxsIpt']) Charts.noData(charts[k], 'kein JPEG-XS-Flow');
+      return;
+    }
+    const cls = j.verdict ? plainClass[j.verdict] : '';
+    const fs = j.frameSize;
+    const sd = j.sendDuration;
+    const lat = j.latency;
+    $('jxsTiles').innerHTML = [
+      tile(cls, `JPEG XS · ${j.flowFormat}`, j.verdict ? plainVerdict[j.verdict] : '–', [
+        ['Profil', j.format ? (j.format.profile || j.format.ppih) : '–'],
+        ['Level', j.format ? [j.format.level, j.format.sublevel].filter(Boolean).join(', ') || j.format.plev : '–'],
+        ['Ursache', j.cause || '–']]),
+      tile(j.lost ? 'failed' : j.packets ? 'ok' : '', 'Pakete', fmt(j.packets, 0), [
+        ['verloren / vertauscht', `${fmt(j.lost, 0)} / ${fmt(j.reordered, 0)}`],
+        ['Bilder', fmt(j.frames, 0)], ['Pakete/s', fmt(j.rate.pps, 0)], ['Datenrate', fmt(j.rate.mbit, 1) + ' Mbit/s']]),
+      tile(fs ? (fs.cbr ? 'ok' : '') : '', 'Bildgröße', fs ? fmt(fs.lastBytes, 0) + ' Byte' : '–', [
+        ['Pakete je Bild min / max', fs ? `${fmt(fs.minPackets, 0)} / ${fmt(fs.maxPackets, 0)}` : '–'],
+        ['Bits je Pixel', fs && fs.bitsPerPixel !== null ? fmt(fs.bitsPerPixel, 2) : '–'],
+        ['Datenrate', fs ? (fs.cbr ? 'konstant (CBR)' : 'schwankend (VBR)') : '–']]),
+      tile(j.stepErrors || j.frameCounterErrors || (lat && lat.warnings) ? 'warn' : lat ? 'ok' : '', 'Zeit', lat ? fmt(lat.lastUs, 0) + ' µs' : '–', [
+        ['erstes Paket gegen Sollzeit', lat ? `${fmt(lat.minUs, 0)} … ${fmt(lat.maxUs, 0)} µs` : '–'],
+        ['Sendedauer je Bild', sd ? `${fmt(sd.minPct, 0)} … ${fmt(sd.maxPct, 0)} %` : '–'],
+        ['Zeitstempelschritt', j.rtpStep.last === null ? '–' : fmt(j.rtpStep.last, 0)]]),
+    ].join('');
+    const se = j.series;
+    Charts.series(charts.jxsRate, [{ data: se.mbit, color: C('--accent'), label: 'Mbit/s', use: 'max' }], { window: state.window, unit: 'Mbit/s', yMin: 0 });
+    Charts.series(charts.jxsFrameBytes, [{ data: se.frameBytes, color: C('--path-p'), label: 'Byte', use: 'max' }], { window: state.window, yMin: 0 });
+    Charts.series(charts.jxsSend, [{ data: se.sendPct, color: C('--path-r'), label: '%', use: 'max' }],
+      { window: state.window, unit: '%', yMin: 0, markers: [{ y: 100, label: 'Bildperiode', color: C('--ideal') }] });
+    Charts.series(charts.jxsLatency, [{ data: se.latencyUs, color: C('--accent'), label: 'Zeitbezug', use: 'max' }],
+      { window: state.window, unit: 'µs', markers: [{ y: 0, label: 'Sollzeit', color: C('--ideal') }] });
+    Charts.histogram(charts.jxsIpt, j.iptHistogram, { unit: 'µs', logY: state.logY, color: C('--accent') });
+    checkRows($('jxsChecks'), j.system10.concat([
+      { label: 'RTP-Header (V=2, P=0, X=0, CC=0)', value: fmt(j.badRtp, 0) + ' Verstöße', verdict: j.badRtp ? 'warn' : 'ok' },
+      { label: 'Nutzdaten-Kopf (I-Feld, Halbbild passend)', value: fmt(j.badHeader, 0) + ' Verstöße', verdict: j.badHeader ? 'warn' : 'ok' },
+      { label: 'Paketzähler (P/SEP) lückenlos im Bild', value: fmt(j.counterErrors, 0) + ' Sprünge', verdict: j.counterErrors ? 'fail' : 'ok' },
+      { label: 'F-Zähler zählt je Bild um 1', value: fmt(j.frameCounterErrors, 0) + ' Sprünge', verdict: j.frameCounterErrors ? 'warn' : 'ok' },
+      { label: 'Marker am letzten Paket jedes Bildes', value: fmt(j.noMarker, 0) + ' Bilder ohne', verdict: j.noMarker ? 'warn' : 'ok' },
+      { label: 'Format und Paketierung bleiben gleich', value: fmt(j.formatChanges, 0) + ' Wechsel', verdict: j.formatChanges ? 'warn' : 'ok' },
+    ]));
+    const f = j.format;
+    kv($('jxsFormat'), f ? [
+      ['Profil (Ppih)', `${f.profile || 'unbekannt'} · ${f.ppih}`],
+      ['Level (Plev)', `${[f.level, f.sublevel].filter(Boolean).join(', ') || 'unbekannt'} · ${f.plev}`],
+      ['Bildgröße', `${f.width} × ${f.height}`],
+      ['Komponenten', f.components], ['Abtastung', f.sampling], ['Bittiefe', f.bitDepth],
+      ['Farbtransformation', f.colourTransform === 1 ? 'RGB (RCT)' : f.colourTransform === 0 ? 'keine' : String(f.colourTransform)],
+      ['Zerlegung waagerecht / senkrecht', `${f.decompositionH} / ${f.decompositionV}`],
+      ['Verlustfrei', f.lossless ? 'ja' : 'nein'], ['Raw-Modus je Paket', f.rawMode ? 'ja' : 'nein'],
+      ['Codestream (Lcod)', f.codestreamBytes ? fmt(f.codestreamBytes, 0) + ' Byte' : null],
+    ] : [['Status', 'noch kein Codestream-Kopf (erstes Paket eines Bildes)']]);
+    const m = j.mode;
+    kv($('jxsMode'), [
+      ['Paketierung (K)', m ? m.packetization : null],
+      ['Übertragung (T)', m ? (m.sequential ? 'in Reihenfolge' : 'beliebige Reihenfolge') : null],
+      ['Halbbild (I)', m ? ['progressiv', 'ungültig', 'erstes Halbbild', 'zweites Halbbild'][m.interlace] : null],
+      ['Payload-Typ', j.payloadType], ['Strom P', flowText(j.flows.P)], ['Strom R', j.flows.R ? flowText(j.flows.R) : null],
+      ['Pakete mit Software-Zeit', j.swTimestampPackets ? fmt(j.swTimestampPackets, 0) : 'keine'],
+    ]);
   }
 
   // ---------- ST 2022-6 ----------
@@ -1406,7 +1475,7 @@
   $('addFlowBtn').addEventListener('click', () => openForm());
   $('addFlowClose').addEventListener('click', () => { $('addFlowCard').hidden = true; });
   $('addFlowForm').elements.kind.addEventListener('change', (e) => {
-    $('addFlowForm').elements.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98 }[e.target.value] || 96;
+    $('addFlowForm').elements.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98, jxs: 112 }[e.target.value] || 96;
     updateFormKind();
   });
   $('addFlowForm').addEventListener('submit', (e) => {
@@ -1448,7 +1517,10 @@
       if (!f) return;
       const prefill = { kind: f.kind, address: `${f.dstIp}:${f.dstPort}`, source: f.multicast ? f.srcIp : '',
                         name: `${kindLabel[f.kind] || 'Flow'} ${f.dstIp}`, pt: f.payloadType, red: '', redSource: '' };
-      if (f.kind === 'video' && f.format) prefill.videoFormat = f.format.split(' ')[0];
+      if ((f.kind === 'video' || f.kind === 'jxs') && f.format) {
+        const m = /\d+x\d+[pi][\d.]+/.exec(f.format);
+        if (m) prefill.videoFormat = m[0];
+      }
       if (f.kind === 'video' && f.pixelCandidates && f.pixelCandidates.length) {
         prefill.sampling = f.pixelCandidates[0].sampling;
         prefill.depth = String(f.pixelCandidates[0].depth);

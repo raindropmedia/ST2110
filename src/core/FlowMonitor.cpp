@@ -94,6 +94,9 @@ FlowMonitor::FlowMonitor(FlowConfig config, EventSink sink, Clock clock)
     if (config_.hbrmt) {
         hbrmtAnalyzer_ = std::make_unique<HbrmtAnalyzer>();
     }
+    if (config_.jxs) {
+        jxsAnalyzer_ = std::make_unique<JxsAnalyzer>(config_.jxs->format);
+    }
     if (config_.audio) {
         audioAnalyzer_ = std::make_unique<AudioPacketAnalyzer>(config_.audio->format);
         audioPreview_.configure(config_.audio->format.sampleRate, config_.audio->format.channels);
@@ -329,6 +332,19 @@ void FlowMonitor::onHbrmtPacket(const uint8_t* rtp, size_t size) {
     }
 }
 
+void FlowMonitor::onJxsPacket(const uint8_t* rtp, size_t size, uint64_t arrivalNs, bool hwTimestamp) {
+    std::lock_guard lock(mutex_);
+    if (!jxsAnalyzer_) {
+        return;
+    }
+    if (const auto note = jxsAnalyzer_->addPacket(rtp, size, arrivalNs, hwTimestamp, now())) {
+        const char* level = note->level == JxsAnalyzer::Level::Fail   ? "error"
+                            : note->level == JxsAnalyzer::Level::Warn ? "warn"
+                                                                      : "info";
+        addEventLocked(level, "JPEG XS: " + note->text);
+    }
+}
+
 void FlowMonitor::onAncFrame(const AncFrameReport& report) {
     std::lock_guard lock(mutex_);
     if (!ancAnalyzer_) {
@@ -422,6 +438,9 @@ void FlowMonitor::reset() {
     }
     if (hbrmtAnalyzer_) {
         hbrmtAnalyzer_->reset();
+    }
+    if (jxsAnalyzer_) {
+        jxsAnalyzer_->reset();
     }
     // Zähler von MTL laufen weiter: ab jetzt zählt nur, was nach dem Zurücksetzen dazukommt.
     counters_.baseline = counters_.raw;
@@ -648,6 +667,21 @@ json FlowMonitor::hbrmtSnapshot(const SnapshotData& d, double windowSec) const {
     return out;
 }
 
+json FlowMonitor::jxsSnapshot(const SnapshotData& d, double windowSec) const {
+    const auto& a = *config_.jxs;
+    json flows{{"P", flowToJson(a.primary)}};
+    if (a.redundant) {
+        flows["R"] = flowToJson(*a.redundant);
+    }
+    json out = d.jxs ? d.jxs->toJson(d.ancNow, windowSec, kMaxSeriesPoints) : json::object();
+    out["configuredPayloadType"] = a.payloadType;
+    out["payloadType"] = out.value("payloadType", static_cast<int>(a.payloadType));
+    out["flows"] = flows;
+    out["format"] = out.contains("format") && !out["format"].is_null() ? out["format"] : json(nullptr);
+    out["flowFormat"] = a.format.name();
+    return out;
+}
+
 json FlowMonitor::ratesJson(const CounterState& c) const {
     json out = json::object();
     const size_t count = config_.redundant() ? 2 : 1;
@@ -671,6 +705,20 @@ std::optional<Compliance> FlowMonitor::verdictLocked(Path path) const {
         case AncAnalyzer::Level::Warn:
             return Compliance::Wide;
         case AncAnalyzer::Level::Fail:
+            break;
+        }
+        return Compliance::Failed;
+    }
+    if (config_.jxs) {
+        if (path != Path::Primary || !jxsAnalyzer_ || !jxsAnalyzer_->hasPackets()) {
+            return std::nullopt;
+        }
+        switch (jxsAnalyzer_->verdict(now())) {
+        case JxsAnalyzer::Level::Ok:
+            return Compliance::Narrow;
+        case JxsAnalyzer::Level::Warn:
+            return Compliance::Wide;
+        case JxsAnalyzer::Level::Fail:
             break;
         }
         return Compliance::Failed;
@@ -726,6 +774,7 @@ json FlowMonitor::summary() {
         {"units", config_.video   ? framesTotal_.total()
                   : config_.anc   ? (ancAnalyzer_ ? ancAnalyzer_->frames() : 0)
                   : config_.hbrmt ? (hbrmtAnalyzer_ ? hbrmtAnalyzer_->frames() : 0)
+                  : config_.jxs   ? (jxsAnalyzer_ ? jxsAnalyzer_->frames() : 0)
                                   : audio_[0].total.periods()}};
 }
 
@@ -791,6 +840,9 @@ json FlowMonitor::snapshot(double windowSec) {
         if (hbrmtAnalyzer_) {
             d->hbrmt = *hbrmtAnalyzer_;
         }
+        if (jxsAnalyzer_) {
+            d->jxs = *jxsAnalyzer_;
+        }
         d->ancNow = now();
     }
     return json{
@@ -801,6 +853,7 @@ json FlowMonitor::snapshot(double windowSec) {
         {"audio", config_.audio ? audioSnapshot(*d, windowSec) : json(nullptr)},
         {"anc", config_.anc ? ancSnapshot(*d, windowSec) : json(nullptr)},
         {"hbrmt", config_.hbrmt ? hbrmtSnapshot(*d, windowSec) : json(nullptr)},
+        {"jxs", config_.jxs ? jxsSnapshot(*d, windowSec) : json(nullptr)},
         {"counters", d->counters.any ? countersJson(d->counters.current) : json(nullptr)},
         {"rates", ratesJson(d->counters)},
     };
@@ -820,6 +873,11 @@ json FlowMonitor::takeIntervalRecord() {
         out["hbrmt"] = hbrmtAnalyzer_->toJson(now(), 1.0, 1);
         out["hbrmt"].erase("series");
         out["hbrmt"].erase("system10");
+    }
+    if (config_.jxs && jxsAnalyzer_) {
+        out["jxs"] = jxsAnalyzer_->toJson(now(), 1.0, 1);
+        out["jxs"].erase("series");
+        out["jxs"].erase("system10");
     }
     for (size_t i = 0; i < count; ++i) {
         const Path path = static_cast<Path>(i);
@@ -877,6 +935,11 @@ json FlowMonitor::summaryRecord() {
         out["hbrmt"].erase("series");
         out["hbrmt"].erase("system10");
     }
+    if (config_.jxs && jxsAnalyzer_) {
+        out["jxs"] = jxsAnalyzer_->toJson(now(), 1.0, 1);
+        out["jxs"].erase("series");
+        out["jxs"].erase("system10");
+    }
     for (size_t i = 0; i < count; ++i) {
         const Path path = static_cast<Path>(i);
         json entry;
@@ -929,6 +992,9 @@ uint64_t FlowMonitor::received() const {
     }
     if (config_.hbrmt) {
         return hbrmtAnalyzer_ ? hbrmtAnalyzer_->frames() : 0;
+    }
+    if (config_.jxs) {
+        return jxsAnalyzer_ ? jxsAnalyzer_->frames() : 0;
     }
     return audio_[0].total.periods() + audio_[1].total.periods();
 }

@@ -44,6 +44,7 @@ std::string MonitorHub::nextIdLocked(Media media) {
         const std::string id = media == Media::Video   ? "v" + std::to_string(nextVideo_++)
                                : media == Media::Audio ? "a" + std::to_string(nextAudio_++)
                                : media == Media::Anc   ? "d" + std::to_string(nextAnc_++)
+                               : media == Media::Jxs   ? "j" + std::to_string(nextJxs_++)
                                                        : "h" + std::to_string(nextHbrmt_++);
         const bool used =
             std::any_of(flows_.begin(), flows_.end(), [&](const auto& f) { return f->id() == id; });
@@ -86,6 +87,7 @@ std::shared_ptr<FlowMonitor> MonitorHub::addFlow(FlowConfig config, std::string&
             config.label = std::string(config.video   ? "Video "
                                        : config.audio ? "Ton "
                                        : config.anc   ? "Zusatzdaten "
+                                       : config.jxs   ? "JPEG XS "
                                                       : "ST 2022-6 ") +
                            config.primary().ip;
         }

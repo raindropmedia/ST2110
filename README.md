@@ -147,6 +147,15 @@ erzeugt der Messplatz selbst als Pixelgruppen (für 4:2:2 10 Bit bitgleich zum b
 bisher über `st20p_tx`, alle anderen Formate und GPM über `st20_tx` (Frame-Ebene); 4:2:0 nur progressiv. Noch nicht auf Hardware
 geprüft (ADR 0009).
 
+**JPEG XS (ST 2110-22):** `--jxs <ip:port[,format=1920x1080p50,pt=112,…]>` oder per `--sdp` (`jxsv`), in der Oberfläche und über die Erkennung
+(Bildanfänge mit SOC-Marker hinter dem 4-Byte-Kopf nach RFC 9134). Tab „JPEG XS ST 2110-22“: Paketierung (K), Übertragungsmodus (T), Halbbild (I),
+F-, SEP- und P-Zähler, Verluste, Pakete und Bytes je Bild (konstante oder schwankende Datenrate, Bits je Pixel), Datenrate, Zeitstempelschritt, erstes
+Paket gegen die PTP-Sollzeit, Sendedauer je Bild und Paketabstände; aus dem Codestream-Kopf (SOC, CAP, PIH, CDT) Profil, Level, Sublevel, Größe,
+Komponenten, Abtastung, Bittiefe, Zerlegung, verlustfrei. MTL hat für ST 2110-22 keinen Timing-Parser und liefert keine Paketzeiten; deshalb gibt
+es den **MTL-Patch 0004** (`notify_rtp_packet` an `st22_rx_ops`: RTP-Paket mit Ankunftszeit, `ST22_RX_PACKET_HOOK`). Das Urteil heißt „in Ordnung /
+Warnung / Fehler“ und beruht auf beobachteten Fehlern; ein narrow/wide-Urteil nach ST 2110-21 gibt es hier nicht. MTL empfängt nur die
+Codestream-Paketierung (K=0); Pakete der Slice-Paketierung werden gemessen, aber nicht zu Bildern zusammengesetzt. Ungeprüft auf Hardware (ADR 0010).
+
 **Weitere Flow-Arten:** `--anc <ip:port[,…]>` überwacht Zusatzdaten nach ST 2110-40 (Tab „Zusatzdaten ST 2110-40“: Zählung je
 DID/SDID mit Namen, Zeilen, RTP-Zeitstempelschritt, Zeitbezug zur PTP-Zeit, Verluste, letztes Bild; über `st40_rx` von
 MTL), `--hbrmt <ip:port[,…]>` SDI über IP nach ST 2022-6 (Tab „SDI ST 2022-6“: Nutzdaten-Header nach Abschnitt 6.4 mit

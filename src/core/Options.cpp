@@ -159,6 +159,8 @@ const char* FlowConfig::kind() const {
         return "audio";
     case Media::Anc:
         return "anc";
+    case Media::Jxs:
+        return "jxs";
     case Media::Hbrmt:
         break;
     }
@@ -174,6 +176,9 @@ std::string FlowConfig::formatName() const {
     }
     if (anc) {
         return "ANC " + anc->format.name();
+    }
+    if (jxs) {
+        return "JPEG XS " + jxs->format.name();
     }
     return "ST 2022-6";
 }
@@ -198,6 +203,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     AudioFlow audio;
     AncFlow anc;
     HbrmtFlow hbrmt;
+    JxsFlow jxs;
     std::optional<FlowAddress> red;
     std::string source, redSource;
     for (size_t i = 1; i < parts.size(); ++i) {
@@ -224,7 +230,25 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             ok = parseUnsigned(value, media == Media::Video   ? video.payloadType
                                       : media == Media::Audio ? audio.payloadType
                                       : media == Media::Anc   ? anc.payloadType
+                                      : media == Media::Jxs   ? jxs.payloadType
                                                               : hbrmt.payloadType);
+        } else if (key == "bpp" && media == Media::Jxs) {
+            const auto slash = value.find('/');
+            unsigned num = 0;
+            unsigned den = 1;
+            ok = parseUnsigned(slash == std::string::npos ? value : value.substr(0, slash), num) &&
+                 (slash == std::string::npos || parseUnsigned(value.substr(slash + 1), den)) && num > 0 &&
+                 den > 0 && num <= 24 * den;
+            if (ok) {
+                jxs.bppNumerator = num;
+                jxs.bppDenominator = den;
+            }
+        } else if (key == "packetization" && media == Media::Jxs) {
+            unsigned m = 0;
+            ok = parseUnsigned(value, m) && m <= 1;
+            if (ok) {
+                jxs.packetization = static_cast<uint8_t>(m);
+            }
         } else if (key == "sampling" && media == Media::Video) {
             auto s = parseSampling(value);
             ok = s.has_value();
@@ -243,7 +267,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             if (ok) {
                 video.packing = *p;
             }
-        } else if (key == "format" && (media == Media::Video || media == Media::Anc)) {
+        } else if (key == "format" && (media == Media::Video || media == Media::Anc || media == Media::Jxs)) {
             auto f = parseVideoFormat(value);
             ok = f.has_value();
             if (ok) {
@@ -251,6 +275,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
                 video.format = *f;
                 video.format.pixel = pixel;
                 anc.format = *f;
+                jxs.format = *f;
             }
         } else if (key == "format" && media == Media::Audio) {
             ok = parseAudioEncoding(value, audio.format);
@@ -267,7 +292,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
         if (!ok) {
             error = "Ungültiger Wert für " + key + ": \"" + value + "\"";
             if (key == "format") {
-                error += (media == Media::Video || media == Media::Anc)
+                error += (media == Media::Video || media == Media::Anc || media == Media::Jxs)
                              ? " (z. B. 1920x1080p50; Raten: " + frameRateNames() + ")"
                              : " (z. B. L24/48000/2)";
             } else if (key == "ptime") {
@@ -285,6 +310,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     flow.audio.reset();
     flow.anc.reset();
     flow.hbrmt.reset();
+    flow.jxs.reset();
     switch (media) {
     case Media::Video:
         video.primary = *address;
@@ -300,6 +326,11 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
         anc.primary = *address;
         anc.redundant = red;
         flow.anc = anc;
+        break;
+    case Media::Jxs:
+        jxs.primary = *address;
+        jxs.redundant = red;
+        flow.jxs = jxs;
         break;
     case Media::Hbrmt:
         hbrmt.primary = *address;
@@ -352,6 +383,46 @@ std::vector<FlowConfig> flowsFromSdp(const std::string& sdpText, std::vector<std
             }
             flow.anc = anc;
             flow.label = mediaCount > 1 ? name + " ANC" : name;
+        } else if (p->type == "video" && encoding == "jxsv") {
+            // ST 2110-22 (RFC 9134): Auflösung, Rate und Zeilensprung stehen in a=fmtp
+            JxsFlow jxs;
+            jxs.primary = fromSdp(sdpFlowOf(*p));
+            if (r != nullptr) {
+                jxs.redundant = fromSdp(sdpFlowOf(*r));
+            }
+            jxs.payloadType = static_cast<uint8_t>(p->payloadType);
+            auto value = [&](const char* key) -> std::string {
+                const auto it = p->fmtp.find(key);
+                return it == p->fmtp.end() ? std::string{} : it->second;
+            };
+            unsigned w = 0, h = 0;
+            if (!value("width").empty() && !value("height").empty()) {
+                w = static_cast<unsigned>(std::atoi(value("width").c_str()));
+                h = static_cast<unsigned>(std::atoi(value("height").c_str()));
+            }
+            if (w == 0 || h == 0) {
+                errors.push_back("JPEG XS: width/height fehlen in a=fmtp.");
+                continue;
+            }
+            jxs.format.width = w;
+            jxs.format.height = h;
+            jxs.format.interlaced = p->fmtp.count("interlace") > 0;
+            if (auto rate = parseExactFrameRate(value("exactframerate"))) {
+                jxs.format.rate = *rate;
+                if (jxs.format.interlaced) {
+                    // SDP nennt die Bildrate; der Flow rechnet bei Zeilensprung in Halbbildern
+                    jxs.format.rate = *rate == FrameRate::P25      ? FrameRate::P50
+                                      : *rate == FrameRate::P29_97 ? FrameRate::P59_94
+                                                                   : FrameRate::P60;
+                }
+            } else {
+                errors.push_back("JPEG XS: exactframerate fehlt oder wird nicht unterstützt (" +
+                                 value("exactframerate") + ").");
+                continue;
+            }
+            jxs.packetization = value("packetmode") == "1" ? 1 : 0;
+            flow.jxs = jxs;
+            flow.label = mediaCount > 1 ? name + " JPEG XS" : name;
         } else if (p->type == "video" && (encoding == "smpte2022-6" || encoding == "smpte2022-6-fec")) {
             HbrmtFlow hbrmt;
             hbrmt.primary = fromSdp(sdpFlowOf(*p));
@@ -445,6 +516,13 @@ void validateFlow(const FlowConfig& flow, std::vector<std::string>& errors,
     } else if (flow.audio) {
         if (auto problem = validateAudioFormat(flow.audio->format); !problem.empty()) {
             errors.push_back(name + ": " + problem);
+        }
+    } else if (flow.jxs) {
+        const auto& f = flow.jxs->format;
+        if (f.width < 64 || f.width > 16384 || f.height < 64 || f.height > 8704 ||
+            (f.interlaced && f.height % 2 != 0)) {
+            errors.push_back(
+                name + ": Auflösung außerhalb von 64 … 16384 × 64 … 8704 (bei Zeilensprung gerade Höhe).");
         }
     } else if (flow.hbrmt && flow.hbrmt->payloadType != 98 && flow.hbrmt->payloadType != 99) {
         warnings.push_back(
@@ -556,6 +634,7 @@ std::vector<FlowConfig> demoFlows() {
         {Media::Audio, "239.100.0.12:30000,format=L24/48000/8,ptime=0.125,name=Mischpult"},
         {Media::Anc, "239.100.0.23:40000,format=1920x1080p50,pt=100,name=Zusatzdaten Kamera 1"},
         {Media::Hbrmt, "239.100.0.40:5004,pt=98,name=SDI-Zuspieler (ST 2022-6)"},
+        {Media::Jxs, "239.100.0.60:20000,format=1920x1080p25,pt=112,name=JPEG XS Zuspieler"},
     };
     for (const auto& [media, spec] : specs) {
         FlowConfig f;
@@ -657,6 +736,11 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
         {"--anc",
          [&](const std::string& v) {
              flowSpecs.emplace_back(Media::Anc, v);
+             return !v.empty();
+         }},
+        {"--jxs",
+         [&](const std::string& v) {
+             flowSpecs.emplace_back(Media::Jxs, v);
              return !v.empty();
          }},
         {"--hbrmt",
@@ -762,6 +846,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
             const char* option = media == Media::Video   ? "--video "
                                  : media == Media::Audio ? "--audio "
                                  : media == Media::Anc   ? "--anc "
+                                 : media == Media::Jxs   ? "--jxs "
                                                          : "--hbrmt ";
             result.errors.push_back(option + spec + ": " + error);
             continue;
@@ -878,6 +963,9 @@ std::string usageText(const std::string& programName) {
         << "                              0.333, 4), pt=97, source=ip, red-source=ip, name=Text\n"
         << "  --anc <ip:port[,…]>         Zusatzdaten ST 2110-40; Schlüssel: red, format=1920x1080p50 (nur\n"
         << "                              Bildrate/Zeilensprung zählen), pt=100, source, red-source, name\n"
+        << "  --jxs <ip:port[,…]>         JPEG XS nach ST 2110-22; Schlüssel: red, format=1920x1080p50, "
+           "pt=112, source,\n"
+        << "                              red-source, name\n"
         << "  --hbrmt <ip:port[,…]>       SDI über IP nach ST 2022-6; Schlüssel: red, pt=98, source, "
            "red-source,\n"
         << "                              name (das Format steht im Nutzdaten-Header)\n"

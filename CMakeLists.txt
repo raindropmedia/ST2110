@@ -21,6 +21,8 @@ add_library(st2110_core STATIC
     src/core/AudioPacketAnalyzer.cpp
     src/core/FrameRate.cpp
     src/core/Histogram.cpp
+    src/core/JpegXs.cpp
+    src/core/JxsAnalyzer.cpp
     src/core/HbrmtAnalyzer.cpp
     src/core/FlowMonitor.cpp
     src/core/FlowTable.cpp

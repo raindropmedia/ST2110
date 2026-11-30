@@ -1,0 +1,90 @@
+From e8d1f79e2e4dddc544a685d0c324e13da2b74de5 Mon Sep 17 00:00:00 2001
+From: ST2110 Messplatz <noreply@anthropic.com>
+Date: Mon, 30 Nov 2026 12:30:42 +0000
+Subject: [PATCH] st2110: raw RTP packet callback for ST22 RX with arrival time
+
+Add notify_rtp_packet to st22_rx_ops. The callback receives the RTP packet and its
+PTP-corrected arrival time for every packet that passes the payload type and ssrc check,
+before the lib drops slice packetization mode packets. Used by raindropmedia/ST2110 to
+measure ST 2110-22 (JPEG XS) streams.
+---
+ include/st20_api.h                   | 20 ++++++++++++++++++++
+ lib/src/st2110/st_rx_video_session.c | 10 ++++++++++
+ 2 files changed, 30 insertions(+)
+
+diff --git a/include/st20_api.h b/include/st20_api.h
+index 1b969d1..e0a5e4b 100644
+--- a/include/st20_api.h
++++ b/include/st20_api.h
+@@ -246,6 +246,12 @@ extern "C" {
+  * (per-packet timing parser data, added by the raindropmedia/ST2110 patch).
+  */
+ #define ST20_RX_TP_PACKET_HOOK 1
++/**
++ * Defined when struct st22_rx_ops has the notify_rtp_packet callback (added by the
++ * raindropmedia/ST2110 patch): the raw RTP packet of every ST 2110-22 RX packet with its
++ * arrival time, also packets in the slice packetization mode, which the lib drops afterwards.
++ */
++#define ST22_RX_PACKET_HOOK 1
+ /**
+  * Flag bit in flags of struct st20_rx_ops.
+  * Only for ST20_TYPE_FRAME_LEVEL.
+@@ -1637,6 +1643,9 @@ struct st20_rx_ops {
+    */
+   void (*notify_tp_packet)(void* priv, enum mtl_session_port s_port, uint32_t rtp_tmstamp,
+                            uint64_t pkt_ns, int pkt_idx, bool hw_timestamp);
++  /** Used by st22_rx_create, see struct st22_rx_ops. */
++  void (*notify_rtp_packet)(void* priv, enum mtl_session_port s_port, const void* rtp,
++                            uint16_t len, uint64_t pkt_ns, bool hw_timestamp);
+ };
+ 
+ /**
+@@ -1738,6 +1747,17 @@ struct st22_rx_ops {
+   int (*notify_rtp_ready)(void* priv);
+   /**  Use this socket if ST22_RX_FLAG_FORCE_NUMA is on, default use the NIC numa */
+   int socket_id;
++  /**
++   * Optional (added by the raindropmedia/ST2110 patch, see ST22_RX_PACKET_HOOK). Called from the
++   * RX tasklet for every packet that passes the payload type and ssrc check of
++   * ST22_TYPE_FRAME_LEVEL sessions, before the lib checks the packetization mode. rtp points to the
++   * RTP header, len is the packet length from there (RTP header, payload header and payload),
++   * pkt_ns the arrival time (TAI in ns, NIC timestamp corrected to PTP when hw_timestamp is true).
++   * The packet memory is only valid during the call. Runs in the data path: must not block and
++   * must return fast.
++   */
++  void (*notify_rtp_packet)(void* priv, enum mtl_session_port s_port, const void* rtp,
++                            uint16_t len, uint64_t pkt_ns, bool hw_timestamp);
+ };
+ 
+ /**
+diff --git a/lib/src/st2110/st_rx_video_session.c b/lib/src/st2110/st_rx_video_session.c
+index f9b02ae..66211ab 100644
+--- a/lib/src/st2110/st_rx_video_session.c
++++ b/lib/src/st2110/st_rx_video_session.c
+@@ -2083,6 +2083,15 @@ static int rv_handle_st22_pkt(struct st_rx_video_session_impl* s, struct rte_mbu
+     }
+   }
+ 
++  if (ops->notify_rtp_packet) {
++    struct mtl_main_impl* hook_impl = rv_get_impl(s);
++    enum mtl_port hook_port = mt_port_logic2phy(s->port_maps, s_port);
++    ops->notify_rtp_packet(ops->priv, s_port, rtp,
++                           (uint16_t)(mbuf->data_len - hdr_offset),
++                           mt_mbuf_time_stamp(hook_impl, mbuf, hook_port),
++                           mt_mbuf_has_hw_time_stamp(hook_impl, mbuf, hook_port));
++  }
++
+   if (rtp->kmode) { /* only pacKetization mode now */
+     s->port_user_stats.stat_pkts_wrong_kmod_dropped++;
+     return -EINVAL;
+@@ -4962,6 +4971,7 @@ st22_rx_handle st22_rx_create(mtl_handle mt, struct st22_rx_ops* ops) {
+   st20_ops.notify_rtp_ready = ops->notify_rtp_ready;
+   st20_ops.framebuff_cnt = ops->framebuff_cnt;
+   st20_ops.notify_event = ops->notify_event;
++  st20_ops.notify_rtp_packet = ops->notify_rtp_packet;
+   mt_pthread_mutex_lock(&sch->rx_video_mgr_mutex);
+   s = rv_mgr_attach(sch, &st20_ops, ops);
+   mt_pthread_mutex_unlock(&sch->rx_video_mgr_mutex);
+-- 
+2.43.0
+

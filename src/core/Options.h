@@ -61,7 +61,22 @@ struct HbrmtFlow {
     uint8_t payloadType = 98; // ST 2022-6: 98 (27-MHz-Takt) bzw. 99 (FEC)
 };
 
-enum class Media { Video, Audio, Anc, Hbrmt };
+// JPEG XS nach ST 2110-22 (RFC 9134, Medientyp jxsv). Aufbau wie bei Video; Auflösung und Rate stammen aus
+// der SDP bzw. der Angabe des Flows (der Codestream-Kopf zeigt, was wirklich gesendet wird). Profil, Level,
+// Tiefe und Abtastung stehen nur zur Anzeige in der SDP des Testsenders.
+struct JxsFlow {
+    FlowAddress primary;
+    std::optional<FlowAddress> redundant;
+    VideoFormat format;
+    uint8_t payloadType = 112;
+    // Nur Testsender: Bitrate des Encoders in Bit je Pixel (Zähler/Nenner), Paketierung (0 Codestream, 1
+    // Slice).
+    uint32_t bppNumerator = 3;
+    uint32_t bppDenominator = 1;
+    uint8_t packetization = 0;
+};
+
+enum class Media { Video, Audio, Anc, Hbrmt, Jxs };
 
 // Ein überwachter Flow: genau eines von video/audio/anc/hbrmt ist gesetzt.
 struct FlowConfig {
@@ -71,25 +86,41 @@ struct FlowConfig {
     std::optional<AudioFlow> audio;
     std::optional<AncFlow> anc;
     std::optional<HbrmtFlow> hbrmt;
+    std::optional<JxsFlow> jxs;
 
     Media media() const {
-        return video ? Media::Video : audio ? Media::Audio : anc ? Media::Anc : Media::Hbrmt;
+        return video   ? Media::Video
+               : audio ? Media::Audio
+               : anc   ? Media::Anc
+               : jxs   ? Media::Jxs
+                       : Media::Hbrmt;
     }
     // "video" | "audio" | "anc" | "hbrmt" (JSON-Schlüssel und Art in der Oberfläche)
     const char* kind() const;
     // Anzahl gesetzter Medien; gültig ist genau eines.
-    int mediaCount() const { return (video ? 1 : 0) + (audio ? 1 : 0) + (anc ? 1 : 0) + (hbrmt ? 1 : 0); }
+    int mediaCount() const {
+        return (video ? 1 : 0) + (audio ? 1 : 0) + (anc ? 1 : 0) + (hbrmt ? 1 : 0) + (jxs ? 1 : 0);
+    }
     std::string formatName() const;
     const FlowAddress& primary() const {
-        return video ? video->primary : audio ? audio->primary : anc ? anc->primary : hbrmt->primary;
+        return video   ? video->primary
+               : audio ? audio->primary
+               : anc   ? anc->primary
+               : jxs   ? jxs->primary
+                       : hbrmt->primary;
     }
     const std::optional<FlowAddress>& redundant() const {
-        return video ? video->redundant : audio ? audio->redundant : anc ? anc->redundant : hbrmt->redundant;
+        return video   ? video->redundant
+               : audio ? audio->redundant
+               : anc   ? anc->redundant
+               : jxs   ? jxs->redundant
+                       : hbrmt->redundant;
     }
     uint8_t payloadType() const {
         return video   ? video->payloadType
                : audio ? audio->payloadType
                : anc   ? anc->payloadType
+               : jxs   ? jxs->payloadType
                        : hbrmt->payloadType;
     }
 };
@@ -98,8 +129,10 @@ struct FlowConfig {
 // Video: red, format, sampling (YCbCr-4:2:2 …, RGB), depth (8, 10, 12, 16), packing (BPM, GPM, GPM_SL), pt,
 // source, red-source, name. Ton: red, format (L24/48000/2), ptime, pt, source,
 // red-source, name. Zusatzdaten (ST 2110-40): red, format (nur Bildrate und Zeilensprung zählen, z. B.
-// 1920x1080p50), pt, source, red-source, name. ST 2022-6: red, pt, source, red-source, name. Liefert false
-// und eine Fehlermeldung bei ungültigen Angaben.
+// 1920x1080p50), pt, source, red-source, name. ST 2022-6: red, pt, source, red-source, name. JPEG XS (ST
+// 2110-22): red, format (Auflösung, Rate), pt, source, red-source, name; beim Testsender zusätzlich bpp (Bit
+// je Pixel, z. B. 3 oder 5/2) und packetization (0). Liefert false und eine Fehlermeldung bei ungültigen
+// Angaben.
 bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::string& error);
 // Alle Video- und Tonmedien einer SDP-Beschreibung (DUP-Gruppen ergeben P und R).
 std::vector<FlowConfig> flowsFromSdp(const std::string& sdpText, std::vector<std::string>& errors);

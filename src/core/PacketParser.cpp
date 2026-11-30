@@ -1,5 +1,7 @@
 #include "core/PacketParser.h"
 
+#include "core/JpegXs.h"
+
 namespace st2110 {
 namespace {
 
@@ -40,6 +42,27 @@ void parseRtp(const uint8_t* p, size_t captured, PacketInfo& out) {
     out.timestamp = be32(p + 4);
     out.ssrc = be32(p + 8);
     out.rtpPayload = static_cast<uint16_t>(payload - header);
+
+    // JPEG XS (RFC 9134): erstes Paket eines Bildes beginnt hinter dem 4-Byte-Kopf mit SOC; der Kopf muss
+    // stimmig sein (I-Feld nicht 01, P- und SEP-Zähler 0). Der Codestream-Kopf liefert Auflösung, Profil und
+    // Level.
+    if (captured >= header + 4 + 2 && payload >= header + 4 + 2) {
+        const uint8_t* h = p + header;
+        const uint8_t interlace = (h[0] >> 3) & 0x3;
+        const uint16_t sep = static_cast<uint16_t>(((h[1] & 0x3F) << 5) | (h[2] >> 3));
+        const uint16_t pc = static_cast<uint16_t>(((h[2] & 0x7) << 8) | h[3]);
+        if (h[4] == 0xFF && h[5] == 0x10 && interlace != 1 && sep == 0 && pc == 0) {
+            out.jxsStart = true;
+            if (const auto info = parseJxsCodestreamHeader(h + 4, captured - header - 4)) {
+                out.jxsWidth = info->width;
+                out.jxsHeight = info->height;
+                out.jxsPpih = info->ppih;
+                out.jxsPlev = info->plev;
+                out.jxsComponents = info->components;
+                out.jxsBitDepth = info->bitDepth;
+            }
+        }
+    }
 
     // RFC 4175: 2 Byte erweiterte Sequenznummer, dann je Zeile 6 Byte (Länge, F|Zeile, C|Versatz).
     const uint8_t* q = p + header + 2;

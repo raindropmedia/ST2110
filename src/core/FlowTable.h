@@ -52,6 +52,14 @@ struct DiscoveredFlow {
     std::vector<PixelFormat> pixelCandidates;
     std::optional<Packing> packing;
     bool packingCertain = false;
+    // JPEG XS (ST 2110-22): Angaben aus dem Codestream-Kopf des letzten gesehenen Bildanfangs
+    bool jxs = false;
+    uint16_t jxsWidth = 0;
+    uint16_t jxsHeight = 0;
+    uint16_t jxsPpih = 0;
+    uint16_t jxsPlev = 0;
+    uint8_t jxsComponents = 0;
+    uint8_t jxsBitDepth = 0;
 
     std::string formatGuess() const;
 };
@@ -102,6 +110,14 @@ class FlowTable {
         uint16_t endRow = 0;
         uint16_t endOffset = 0;
         uint16_t endLength = 0;
+        // JPEG XS: Bildanfänge mit SOC
+        uint64_t jxsStarts = 0;
+        uint16_t jxsWidth = 0;
+        uint16_t jxsHeight = 0;
+        uint16_t jxsPpih = 0;
+        uint16_t jxsPlev = 0;
+        uint8_t jxsComponents = 0;
+        uint8_t jxsBitDepth = 0;
         // Takte je Bild bzw. Halbbild aus aufeinanderfolgenden Markern
         bool hasMarkerTs = false;
         uint32_t lastMarkerTs = 0;

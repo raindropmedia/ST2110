@@ -97,8 +97,8 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
         std::vector<std::string> errors;
         if (body.contains("spec") && body["spec"].is_string()) {
             const std::string kind = body.value("kind", "");
-            if (kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt") {
-                sendJson(res, json{{"error", "kind muss video, audio, anc oder hbrmt sein"}}, 400);
+            if (kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt" && kind != "jxs") {
+                sendJson(res, json{{"error", "kind muss video, audio, anc, jxs oder hbrmt sein"}}, 400);
                 return;
             }
             FlowConfig flow;
@@ -106,6 +106,7 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
             const Media media = kind == "video"   ? Media::Video
                                 : kind == "audio" ? Media::Audio
                                 : kind == "anc"   ? Media::Anc
+                                : kind == "jxs"   ? Media::Jxs
                                                   : Media::Hbrmt;
             if (!parseFlowSpec(media, body["spec"].get<std::string>(), flow, error)) {
                 sendJson(res, json{{"error", error}}, 400);
@@ -262,7 +263,8 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
                             FlowConfig& flow, bool& start, std::string& error) {
         const json body = json::parse(text, nullptr, false);
         if (body.is_discarded() || !body.is_object() || !body.contains("spec") || !body["spec"].is_string()) {
-            error = "Erwartet {\"kind\": \"video\"|\"audio\"|\"anc\"|\"hbrmt\", \"spec\": \"ip:port,…\"}.";
+            error = "Erwartet {\"kind\": \"video\"|\"audio\"|\"anc\"|\"jxs\"|\"hbrmt\", \"spec\": "
+                    "\"ip:port,…\"}.";
             return false;
         }
         Media media = Media::Video;
@@ -270,12 +272,14 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
             media = current->media();
         } else {
             const std::string kind = body.value("kind", "");
-            if (needKind && kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt") {
-                error = "kind muss video, audio, anc oder hbrmt sein.";
+            if (needKind && kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt" &&
+                kind != "jxs") {
+                error = "kind muss video, audio, anc, jxs oder hbrmt sein.";
                 return false;
             }
             media = kind == "audio"   ? Media::Audio
                     : kind == "anc"   ? Media::Anc
+                    : kind == "jxs"   ? Media::Jxs
                     : kind == "hbrmt" ? Media::Hbrmt
                                       : Media::Video;
         }

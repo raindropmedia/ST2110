@@ -138,6 +138,7 @@ table.flows .dot.failed, table.flows .dot.error { background: var(--failed); }
 .tag.audio { color: #d8b4fe; border-color: #4c2a6b; }
 .tag.anc { color: #fcd34d; border-color: #6b5320; }
 .tag.hbrmt { color: #86efac; border-color: #1f5b3a; }
+.tag.jxs { color: #f9a8d4; border-color: #6b2a4c; }
 .tag.on { color: #86efac; border-color: #1f5135; }
 .btn.small { padding: 2px 8px; font-size: 12px; }
 .btn.primary { background: #0e3a4d; border-color: #1f6f8f; color: #e0f6ff; }

@@ -57,6 +57,7 @@ class DemoSource : public FlowController {
     void emitAudio(Generator& g, uint64_t packet, const SenderFaults& faults);
     void emitAnc(Generator& g, uint64_t frame, const SenderFaults& faults);
     void emitHbrmt(Generator& g, uint64_t frame, const SenderFaults& faults);
+    void emitJxs(Generator& g, uint64_t frame, const SenderFaults& faults);
     void discoverVideo(const Generator& g, uint64_t frame, bool redundant, double skewNs);
     void discoverAudio(Generator& g, uint64_t firstPacket, uint32_t count);
     void announce();

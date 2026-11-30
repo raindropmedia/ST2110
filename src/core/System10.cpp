@@ -171,7 +171,7 @@ json buildSystem10(const json& flow, const json& ptp, bool ptpEnabled, bool hwTi
     }
 
     // 6. Herkunft der Zeitstempel: Ohne Hardware-Zeitstempel sind alle Zeitwerte nur Richtwerte.
-    const char* sources[] = {"video", "audio", "anc", "hbrmt"};
+    const char* sources[] = {"video", "audio", "anc", "hbrmt", "jxs"};
     uint64_t sw = 0;
     for (const char* s : sources) {
         if (flow.contains(s) && flow[s].is_object() && flow[s].contains("swTimestampPackets") &&

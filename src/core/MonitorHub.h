@@ -91,6 +91,7 @@ class MonitorHub {
     unsigned nextAudio_ = 1;
     unsigned nextAnc_ = 1;
     unsigned nextHbrmt_ = 1;
+    unsigned nextJxs_ = 1;
 
     PtpMonitor ptp_;
     PtpState lastPtpState_ = PtpState::NoSync;
