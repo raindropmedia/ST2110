@@ -33,6 +33,14 @@ fragen sie direkt ab. Eine Registrierung bei einer Registry entfällt.
     entfernt, meldet sich der Empfänger als inaktiv.
 - **Ein Gleis** je Sender und Empfänger (kein ST 2022-7 über NMOS): die Karte hat keine Kernel-Schnittstellen
   mit passenden Namen und MACs für `interface_bindings`; angegeben wird die Schnittstelle der Standardroute.
+- **Registrierung (optional):** `--nmos-registry http://host:port` aktiviert den registrierten Betrieb
+  (IS-04 Registration API v1.3, nur http): `NmosRegistrar` (ohne Sockets, mit austauschbarem HTTP-Zugriff
+  getestet) legt Knoten, Geräte, Quellen, Flows, Sender und Empfänger in dieser Reihenfolge per POST an, sendet
+  geänderte Ressourcen erneut (neue `version`), löscht verschwundene per DELETE und sendet alle 5 s einen Heartbeat. Antwortet
+  die Registry mit 404 oder ist sie nicht erreichbar, beginnt der Ablauf mit dem Knoten von vorn; beim Beenden
+  meldet sich der Knoten ab. Solange der Knoten registriert ist, ruht die mDNS-Ankündigung; ohne Registrierung
+  (Registry weg, vor dem ersten Erfolg) kündigt er sich an wie im Peer-to-Peer-Betrieb. Die Registry wird nicht
+  per DNS-SD (`_nmos-register._tcp`) gesucht, sondern fest angegeben.
 - **Aufruf:** `--nmos <adresse:port>` (Vorgabe: aus), `--nmos-address` (Adresse in den Verweisen und im mDNS-Eintrag,
   sonst Schnittstelle der Standardroute), `--nmos-label`. Ohne Anmeldung (kein IS-10): Warnung beim Start,
   nur im Messnetz betreiben.
@@ -43,5 +51,5 @@ fragen sie direkt ab. Eine Registrierung bei einer Registry entfällt.
   behalten nur, was `TestSender` beim Start anlegt.
 - Die Zeitbezugsangaben (`clocks`) sind Platzhalter (`gmid` 0, `locked` false): MTL liefert keine Grandmaster-Kennung.
 - Noch nicht gegen einen echten Controller geprüft (z. B. AMWA NMOS Testing Tool, nmos-js, Sony/EVS-Controller).
-  Offen: Registrierung bei einer Registry (IS-04 Registration API), IS-05 `bulk`, geplante Aktivierung,
+  Offen: Suche der Registry per DNS-SD, https/IS-10, Query-WebSocket-Abos des Controllers sind Sache der Registry, IS-05 `bulk`, geplante Aktivierung,
   ST 2022-7 (zwei Gleise), IS-08/IS-09/IS-10, IS-11.

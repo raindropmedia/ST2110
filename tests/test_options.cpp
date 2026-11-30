@@ -394,3 +394,22 @@ TEST_CASE("Testsender: Pacing-Art und Start-VRX") {
     std::string error;
     CHECK_FALSE(parseFlowSpec(Media::Audio, "239.1.1.1:30000,start-vrx=2", audio, error));
 }
+
+TEST_CASE("Optionen: NMOS und Registry") {
+    auto with = [](std::vector<std::string> extra) {
+        auto args = baseArgs();
+        args.insert(args.end(), extra.begin(), extra.end());
+        return parseOptions(args);
+    };
+    auto ok = with(
+        {"--nmos", "0.0.0.0:8091", "--nmos-registry", "http://10.0.0.5:8080", "--nmos-label", "Messplatz 1"});
+    REQUIRE(ok.options.has_value());
+    CHECK(ok.options->nmosListen == "0.0.0.0:8091");
+    CHECK(ok.options->nmosRegistry == "http://10.0.0.5:8080");
+    CHECK(ok.options->nmosLabel == "Messplatz 1");
+    CHECK(contains(ok.warnings, "ohne Anmeldung"));
+
+    CHECK(contains(with({"--nmos-registry", "http://10.0.0.5:8080"}).errors, "braucht --nmos"));
+    CHECK(contains(with({"--nmos", "0.0.0.0:8091", "--nmos-registry", "https://r:8080"}).errors, "https"));
+    CHECK(contains(with({"--nmos", "0.0.0.0:8090"}).errors, "denselben Port"));
+}

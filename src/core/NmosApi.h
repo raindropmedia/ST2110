@@ -20,7 +20,8 @@ struct NmosConfig {
     std::string label = "st2110-monitor";
     std::string host; // angekündigte IPv4-Adresse des Knotens (Teil der hrefs)
     uint16_t port = 8091;
-    std::string seed; // Maschinenkennung für stabile UUIDs
+    std::string registryUrl; // "http://host:port" der Registry (leer: Peer-to-Peer)
+    std::string seed;        // Maschinenkennung für stabile UUIDs
     std::vector<NmosInterface> interfaces;
     unsigned receiversPerKind = 2;
 };
@@ -47,6 +48,17 @@ class NmosApi {
     NmosApi(NmosConfig config, MonitorHub& hub, FlowController* controller, TestSender* testSender);
 
     NmosResponse handle(const std::string& method, const std::string& path, const std::string& body);
+
+    // Alle Ressourcen in Registrierungsreihenfolge (Knoten, Geräte, Quellen, Flows, Sender, Empfänger) mit
+    // Art
+    // ("node" … "receiver"), UUID und JSON (inkl. version); für die IS-04 Registration API.
+    struct Resource {
+        std::string type;
+        std::string id;
+        nlohmann::json data;
+    };
+    std::vector<Resource> registrationResources();
+    const std::string& nodeId() const { return nodeId_; }
 
     // Anzahl der angebotenen Empfänger (0 ohne Controller)
     size_t receiverCount() const { return slots_.size(); }

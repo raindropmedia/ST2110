@@ -227,6 +227,7 @@ int main(int argc, char** argv) {
         NmosConfig nc;
         nc.label = options.nmosLabel;
         nc.host = options.nmosAddress;
+        nc.registryUrl = options.nmosRegistry;
         std::string host;
         parseListen(options.nmosListen, host, nc.port);
         nmos = std::make_unique<NmosServer>(nc, hub, controller, testSender);

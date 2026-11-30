@@ -29,6 +29,7 @@ add_library(st2110_core STATIC
     src/core/FlowTable.cpp
     src/core/MonitorHub.cpp
     src/core/NmosApi.cpp
+    src/core/NmosRegistrar.cpp
     src/core/NetworkInfo.cpp
     src/core/PacketParser.cpp
     src/core/PixelFormat.cpp

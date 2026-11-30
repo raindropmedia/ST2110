@@ -3,10 +3,12 @@
 #include "core/NetworkInfo.h"
 
 #include <arpa/inet.h>
+#include <chrono>
 #include <cstring>
 #include <fstream>
 #include <httplib.h>
 #include <ifaddrs.h>
+#include <iostream>
 #include <net/if.h>
 #include <netinet/in.h>
 #include <unistd.h>
@@ -56,6 +58,36 @@ std::string firstLine(const std::string& path) {
 }
 
 } // namespace
+
+// HTTP-Zugriff auf die Registry (nur http://).
+class NmosServer::HttpClient : public RegistryHttp {
+  public:
+    HttpClient(const std::string& host, int port) : client_(host, port) {
+        client_.set_connection_timeout(3, 0);
+        client_.set_read_timeout(5, 0);
+        client_.set_write_timeout(5, 0);
+    }
+    int send(const std::string& method, const std::string& path, const std::string& body,
+             std::string& response) override {
+        const httplib::Headers headers{{"Accept", "application/json"}};
+        httplib::Result r(nullptr, httplib::Error::Unknown);
+        if (method == "POST") {
+            r = client_.Post(path, headers, body, "application/json");
+        } else if (method == "DELETE") {
+            r = client_.Delete(path, headers);
+        } else {
+            return -1;
+        }
+        if (!r) {
+            return -1;
+        }
+        response = r->body;
+        return r->status;
+    }
+
+  private:
+    httplib::Client client_;
+};
 
 NmosServer::NmosServer(NmosConfig config, MonitorHub& hub, FlowController* controller, TestSender* testSender)
     : config_(std::move(config)), hub_(hub), controller_(controller), testSender_(testSender) {}
@@ -110,36 +142,123 @@ bool NmosServer::start(const std::string& bindHost, std::string& error, std::str
     }
     thread_ = std::thread([this] { server_->listen_after_bind(); });
 
-    DnsSdService service;
     char host[256] = {};
     ::gethostname(host, sizeof host - 1);
     std::string hostname = host;
     hostname = hostname.substr(0, hostname.find('.'));
-    service.host = hostname.empty() ? "st2110-monitor" : hostname;
-    service.instance = config_.label;
-    for (auto& c : service.instance) {
+    service_.host = hostname.empty() ? "st2110-monitor" : hostname;
+    service_.instance = config_.label;
+    for (auto& c : service_.instance) {
         if (c == '.') {
             c = '-';
         }
     }
-    service.port = config_.port;
-    service.txt = {"api_proto=http", "api_ver=v1.3", "api_auth=false"};
+    service_.port = config_.port;
+    service_.txt = {"api_proto=http", "api_ver=v1.3", "api_auth=false"};
     in_addr addr{};
-    if (inet_pton(AF_INET, config_.host.c_str(), &addr) == 1) {
-        std::memcpy(service.ipv4.data(), &addr.s_addr, 4);
-        mdns_ = std::make_unique<MdnsResponder>(service);
-        std::string mdnsError;
-        if (!mdns_->start(mdnsError)) {
-            warning = "NMOS-Ankündigung per mDNS nicht möglich (" + mdnsError +
-                      "); Controller müssen den Knoten von Hand eintragen.";
-            mdns_.reset();
+    const bool haveAddress = inet_pton(AF_INET, config_.host.c_str(), &addr) == 1;
+    if (haveAddress) {
+        std::memcpy(service_.ipv4.data(), &addr.s_addr, 4);
+    }
+
+    if (!config_.registryUrl.empty()) {
+        // "http://host:port[/…]"
+        const std::string prefix = "http://";
+        if (config_.registryUrl.rfind(prefix, 0) != 0) {
+            error = "NMOS-Registry: nur http:// wird unterstützt (" + config_.registryUrl + ").";
+            return false;
+        }
+        std::string rest = config_.registryUrl.substr(prefix.size());
+        rest = rest.substr(0, rest.find('/'));
+        std::string regHost = rest;
+        int regPort = 80;
+        if (const auto colon = rest.rfind(':'); colon != std::string::npos) {
+            regHost = rest.substr(0, colon);
+            try {
+                regPort = std::stoi(rest.substr(colon + 1));
+            } catch (const std::exception&) {
+                regPort = 0;
+            }
+        }
+        if (regHost.empty() || regPort < 1 || regPort > 65535) {
+            error =
+                "NMOS-Registry: ungültige Adresse " + config_.registryUrl + " (erwartet http://host:port).";
+            return false;
+        }
+        registryHttp_ = std::make_unique<HttpClient>(regHost, regPort);
+        registrar_ = std::make_unique<NmosRegistrar>(*api_, *registryHttp_);
+        // Registriert: mDNS-Ankündigung pausieren; ohne Registry gilt der Peer-to-Peer-Betrieb weiter.
+        registrar_->onStateChange([this](bool registered) {
+            registered_ = registered;
+            std::lock_guard lock(mdnsMutex_);
+            if (registered) {
+                mdns_.reset();
+            } else if (!stopping_) {
+                startMdns();
+            }
+        });
+        registrarThread_ = std::thread([this] {
+            std::string lastReported;
+            const auto start = std::chrono::steady_clock::now();
+            while (!stopping_) {
+                const double now =
+                    std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+                registrar_->step(now);
+                if (registrar_->lastError() != lastReported) {
+                    lastReported = registrar_->lastError();
+                    if (!lastReported.empty()) {
+                        std::cerr << "NMOS-Registry: " << lastReported << " (neuer Versuch folgt)\n";
+                    }
+                }
+                for (int i = 0; i < 10 && !stopping_; ++i) {
+                    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                }
+            }
+        });
+    }
+    if (haveAddress) {
+        std::lock_guard lock(mdnsMutex_);
+        if (!registered_) {
+            startMdns();
+            if (!mdns_) {
+                warning = "NMOS-Ankündigung per mDNS nicht möglich; Controller müssen den Knoten von Hand "
+                          "eintragen.";
+            }
         }
     }
     return true;
 }
 
+void NmosServer::startMdns() {
+    // mdnsMutex_ ist gehalten
+    auto responder = std::make_unique<MdnsResponder>(service_);
+    std::string error;
+    if (responder->start(error)) {
+        mdns_ = std::move(responder);
+    } else {
+        std::cerr << "Hinweis: mDNS: " << error << '\n';
+    }
+}
+
+std::string NmosServer::registrationState() const {
+    if (!registrar_) {
+        return "aus";
+    }
+    return registered_ ? "registriert" : "nicht registriert";
+}
+
 void NmosServer::stop() {
-    mdns_.reset();
+    stopping_ = true;
+    if (registrarThread_.joinable()) {
+        registrarThread_.join();
+    }
+    if (registrar_) {
+        registrar_->unregister();
+    }
+    {
+        std::lock_guard lock(mdnsMutex_);
+        mdns_.reset();
+    }
     if (server_) {
         server_->stop();
     }

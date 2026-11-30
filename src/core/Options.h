@@ -212,6 +212,9 @@ struct Options {
     std::string nmosListen;
     std::string nmosAddress;
     std::string nmosLabel = "st2110-monitor";
+    // Registry (IS-04 Registration API), z. B. "http://192.168.1.10:8080"; leer = Peer-to-Peer ohne
+    // Registrierung.
+    std::string nmosRegistry;
     // Ordner mit index.html (Vorgabe: beim Bauen festgelegt).
     std::string webuiDir;
 };

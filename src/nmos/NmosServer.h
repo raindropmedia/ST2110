@@ -1,9 +1,12 @@
 #pragma once
 
 #include "core/NmosApi.h"
+#include "core/NmosRegistrar.h"
 #include "nmos/MdnsResponder.h"
 
+#include <atomic>
 #include <memory>
+#include <mutex>
 #include <thread>
 
 namespace httplib {
@@ -27,14 +30,28 @@ class NmosServer {
     void stop();
     const NmosConfig& config() const { return config_; }
 
+    // Zustand der Registrierung für die Anzeige: "aus" (ohne --nmos-registry), "registriert", "nicht
+    // registriert".
+    std::string registrationState() const;
+
   private:
+    void startMdns();
+    class HttpClient;
+
     NmosConfig config_;
     std::unique_ptr<NmosApi> api_;
     MonitorHub& hub_;
     FlowController* controller_;
     TestSender* testSender_;
     std::unique_ptr<httplib::Server> server_;
+    DnsSdService service_;
+    std::mutex mdnsMutex_;
     std::unique_ptr<MdnsResponder> mdns_;
+    std::unique_ptr<HttpClient> registryHttp_;
+    std::unique_ptr<NmosRegistrar> registrar_;
+    std::atomic<bool> registered_{false};
+    std::atomic<bool> stopping_{false};
+    std::thread registrarThread_;
     std::thread thread_;
 };
 

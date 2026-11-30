@@ -461,6 +461,24 @@ json NmosApi::receiversJson() {
     return out;
 }
 
+std::vector<NmosApi::Resource> NmosApi::registrationResources() {
+    std::lock_guard lock(mutex_);
+    std::vector<Resource> out;
+    const json self = selfJson();
+    out.push_back({"node", self["id"], self});
+    const std::pair<const char*, json> groups[] = {{"device", devicesJson()},
+                                                   {"source", sourcesJson()},
+                                                   {"flow", flowsJson()},
+                                                   {"sender", sendersJson()},
+                                                   {"receiver", receiversJson()}};
+    for (const auto& [type, list] : groups) {
+        for (const auto& r : list) {
+            out.push_back({type, r["id"], r});
+        }
+    }
+    return out;
+}
+
 NmosResponse NmosApi::nodeApi(const std::string& method, const std::vector<std::string>& p) {
     if (method != "GET" && method != "HEAD") {
         return error(405, "Nur lesender Zugriff");

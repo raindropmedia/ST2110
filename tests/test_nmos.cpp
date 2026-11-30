@@ -319,3 +319,138 @@ TEST_CASE("NMOS: ohne Testsender und Controller gibt es keine Sender und Empfän
     CHECK(api.handle("OPTIONS", "/anything", "").status == 200);
     CHECK(api.handle("GET", "/other", "").status == 404);
 }
+
+#include "core/NmosRegistrar.h"
+
+namespace {
+
+// Registry-Attrappe: merkt sich registrierte Ressourcen, prüft die Reihenfolge und kann ausfallen.
+class FakeRegistry : public RegistryHttp {
+  public:
+    int send(const std::string& method, const std::string& path, const std::string& body,
+             std::string&) override {
+        calls.push_back(method + " " + path);
+        if (down) {
+            return -1;
+        }
+        if (path.find("/health/nodes/") != std::string::npos) {
+            return forgetNode ? 404 : 200;
+        }
+        if (method == "POST") {
+            const auto j = json::parse(body);
+            const std::string type = j["type"];
+            const std::string id = j["data"]["id"];
+            if (type != "node" && !nodeKnown) {
+                return 400; // ohne Knoten keine anderen Ressourcen
+            }
+            if (type == "node") {
+                nodeKnown = true;
+                forgetNode = false;
+            }
+            const bool isNew = resources.insert_or_assign(id, type).second;
+            versions[id] = j["data"]["version"];
+            order.push_back(type);
+            return isNew ? 201 : 200;
+        }
+        if (method == "DELETE") {
+            const auto slash = path.rfind('/');
+            const std::string id = path.substr(slash + 1);
+            const bool node = path.find("/nodes/") != std::string::npos;
+            if (node) {
+                resources.clear();
+                nodeKnown = false;
+            }
+            return resources.erase(id) > 0 || node ? 204 : 404;
+        }
+        return 500;
+    }
+    size_t count(const std::string& what) const {
+        size_t n = 0;
+        for (const auto& c : calls) {
+            n += c.find(what) != std::string::npos ? 1 : 0;
+        }
+        return n;
+    }
+    bool down = false;
+    bool forgetNode = false;
+    bool nodeKnown = false;
+    std::map<std::string, std::string> resources; // id → Art
+    std::map<std::string, std::string> versions;
+    std::vector<std::string> order;
+    std::vector<std::string> calls;
+};
+
+} // namespace
+
+TEST_CASE("NMOS-Registrierung: Reihenfolge, Änderungen, Entfernen, Heartbeat, Ausfall") {
+    Fixture f;
+    std::string id, error;
+    FlowConfig video;
+    REQUIRE(parseFlowSpec(Media::Video, "239.211.0.1:20000,format=1920x1080p50", video, error));
+    REQUIRE(f.sender.add(video, false, id, error));
+
+    FakeRegistry registry;
+    NmosRegistrar registrar(f.api, registry);
+    std::vector<bool> changes;
+    registrar.onStateChange([&](bool r) { changes.push_back(r); });
+
+    registrar.step(0);
+    CHECK(registrar.registered());
+    CHECK(changes == std::vector<bool>{true});
+    // Knoten zuerst, dann Geräte, Quelle, Flow, Sender, Empfänger
+    REQUIRE(registry.order.size() == 1 + 2 + 1 + 1 + 1 + 10);
+    CHECK(registry.order[0] == "node");
+    CHECK(registry.order[1] == "device");
+    CHECK(registry.order[3] == "source");
+    CHECK(registry.order[4] == "flow");
+    CHECK(registry.order[5] == "sender");
+    CHECK(registry.order[6] == "receiver");
+
+    // nichts Neues: keine erneute Registrierung, Heartbeat erst nach 5 s
+    const auto posts = registry.count("POST /x-nmos/registration/v1.3/resource");
+    registrar.step(1);
+    CHECK(registry.count("POST /x-nmos/registration/v1.3/resource") == posts);
+    CHECK(registry.count("/health/nodes/") == 0);
+    registrar.step(5.5);
+    CHECK(registry.count("/health/nodes/") == 1);
+
+    // Änderung (zweiter Sender): neue Ressourcen und geänderte Geräteliste werden gesendet
+    FlowConfig audio;
+    REQUIRE(parseFlowSpec(Media::Audio, "239.211.1.1:30000", audio, error));
+    std::string id2;
+    REQUIRE(f.sender.add(audio, false, id2, error));
+    registrar.step(6);
+    CHECK(registry.resources.size() == 1 + 2 + 2 + 2 + 2 + 10);
+
+    // Entfernen: Sender, Flow, Quelle werden gelöscht
+    REQUIRE(f.sender.remove(id2, error));
+    registrar.step(7);
+    CHECK(registry.resources.size() == 1 + 2 + 1 + 1 + 1 + 10);
+    CHECK(registry.count("DELETE /x-nmos/registration/v1.3/resource/senders/") == 1);
+    CHECK(registry.count("DELETE /x-nmos/registration/v1.3/resource/flows/") == 1);
+
+    // Registry vergisst den Knoten (Heartbeat 404): neu registrieren
+    registry.forgetNode = true;
+    registrar.step(12);
+    CHECK_FALSE(registrar.registered());
+    registrar.step(13);
+    CHECK(registrar.registered());
+    CHECK(registry.resources.size() == 1 + 2 + 1 + 1 + 1 + 10);
+    CHECK(changes == std::vector<bool>{true, false, true});
+
+    // Registry fällt aus: nicht registriert, Fehlertext, später wieder da
+    registry.down = true;
+    registrar.step(14);
+    registrar.step(20);
+    CHECK_FALSE(registrar.registered());
+    CHECK(registrar.lastError() == "Registry nicht erreichbar");
+    registry.down = false;
+    registry.nodeKnown = false;
+    registrar.step(21);
+    CHECK(registrar.registered());
+
+    // Abmelden
+    registrar.unregister();
+    CHECK_FALSE(registrar.registered());
+    CHECK(registry.resources.empty());
+}

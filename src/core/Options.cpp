@@ -628,6 +628,14 @@ void validateOptions(const Options& o, std::vector<std::string>& errors, std::ve
             }
         }
     }
+    if (!o.nmosRegistry.empty()) {
+        if (o.nmosListen.empty()) {
+            errors.push_back("--nmos-registry braucht --nmos.");
+        }
+        if (o.nmosRegistry.rfind("http://", 0) != 0) {
+            errors.push_back("--nmos-registry erwartet http://host:port (https wird nicht unterstützt).");
+        }
+    }
     if (!o.httpListen.empty()) {
         std::string host;
         uint16_t port = 0;
@@ -825,6 +833,11 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
          [&](const std::string& v) {
              o.nmosAddress = v;
              return isIpv4Address(v);
+         }},
+        {"--nmos-registry",
+         [&](const std::string& v) {
+             o.nmosRegistry = v;
+             return !v.empty();
          }},
         {"--nmos-label",
          [&](const std::string& v) {
@@ -1066,6 +1079,10 @@ std::string usageText(const std::string& programName) {
            "0.0.0.0:8091\n"
         << "  --nmos-address <ipv4>       Adresse in den NMOS-Verweisen (Vorgabe: Schnittstelle der "
            "Standardroute)\n"
+        << "  --nmos-registry <url>       Registry für die IS-04-Registrierung (http://host:port); der "
+           "Knoten\n"
+        << "                              meldet sich an, sendet Heartbeats und pausiert die "
+           "mDNS-Ankündigung\n"
         << "  --nmos-label <name>         Name des NMOS-Knotens (Vorgabe st2110-monitor)\n"
         << "  --webui <ordner>            Ordner der Web-Oberfläche\n"
         << "  --lcores <liste>            CPU-Kerne für MTL, z. B. 4-7\n"
