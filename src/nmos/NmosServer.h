@@ -37,6 +37,7 @@ class NmosServer {
   private:
     void startMdns();
     class HttpClient;
+    class SwitchableHttp;
 
     NmosConfig config_;
     std::unique_ptr<NmosApi> api_;
@@ -47,7 +48,7 @@ class NmosServer {
     DnsSdService service_;
     std::mutex mdnsMutex_;
     std::unique_ptr<MdnsResponder> mdns_;
-    std::unique_ptr<HttpClient> registryHttp_;
+    std::unique_ptr<SwitchableHttp> registryHttp_;
     std::unique_ptr<NmosRegistrar> registrar_;
     std::atomic<bool> registered_{false};
     std::atomic<bool> stopping_{false};

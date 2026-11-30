@@ -454,3 +454,93 @@ TEST_CASE("NMOS-Registrierung: Reihenfolge, Änderungen, Entfernen, Heartbeat, A
     CHECK_FALSE(registrar.registered());
     CHECK(registry.resources.empty());
 }
+
+#include "core/RegistryDirectory.h"
+
+namespace {
+
+DnsSdService registryService(const std::string& name, uint16_t port, std::array<uint8_t, 4> ip,
+                             std::vector<std::string> txt) {
+    DnsSdService s;
+    s.instance = name;
+    s.type = "_nmos-register._tcp";
+    s.host = name + "-host";
+    s.ipv4 = ip;
+    s.port = port;
+    s.txt = std::move(txt);
+    return s;
+}
+
+void feed(RegistryDirectory& d, const DnsSdService& s, uint32_t ttl = 120) {
+    const auto msg = buildDnsSdResponse(s, ttl);
+    d.addMessage(msg.data(), msg.size());
+}
+
+} // namespace
+
+TEST_CASE("Registry-Suche: Auswahl nach Priorität, Version und Protokoll") {
+    RegistryDirectory d;
+    CHECK_FALSE(d.best("v1.3").has_value());
+    feed(d, registryService("dev", 8080, {10, 0, 0, 9}, {"api_proto=http", "api_ver=v1.2,v1.3", "pri=100"}));
+    feed(d, registryService("prod", 3000, {10, 0, 0, 5}, {"api_proto=http", "api_ver=v1.3", "pri=10"}));
+    feed(d, registryService("alt", 80, {10, 0, 0, 7}, {"api_proto=http", "api_ver=v1.1", "pri=0"}));
+    feed(d, registryService("tls", 443, {10, 0, 0, 8}, {"api_proto=https", "api_ver=v1.3", "pri=1"}));
+
+    REQUIRE(d.candidates().size() == 4);
+    CHECK(d.candidates()[0].instance == "alt"); // kleinste Priorität zuerst
+    const auto best = d.best("v1.3");
+    REQUIRE(best.has_value());
+    CHECK(best->instance == "prod"); // alt kennt v1.3 nicht, tls ist https
+    CHECK(best->url() == "http://10.0.0.5:3000");
+    CHECK(best->priority == 10);
+    CHECK(d.best("v1.2")->instance == "dev");
+    CHECK(d.best("v1.1")->instance == "alt");
+    CHECK_FALSE(d.best("v9.9").has_value());
+
+    // Abmeldung (TTL 0) entfernt den Eintrag
+    feed(d, registryService("prod", 3000, {10, 0, 0, 5}, {"api_proto=http", "api_ver=v1.3", "pri=10"}), 0);
+    CHECK(d.best("v1.3")->instance == "dev");
+}
+
+TEST_CASE("Registry-Suche: unvollständige Antworten lösen Nachfragen aus") {
+    RegistryDirectory d;
+    // nur PTR: Instanz bekannt, SRV und TXT fehlen
+    DnsSdService s = registryService("reg", 8080, {10, 0, 0, 5}, {"api_ver=v1.3", "api_proto=http", "pri=5"});
+    const auto full = buildDnsSdResponse(s, 120);
+    const auto records = parseDnsRecords(full.data(), full.size());
+    REQUIRE(records.size() == 5);
+    // Nachricht mit nur dem PTR-Record bauen: Kopf (12 Byte) mit einer Antwort + der zweite Record
+    std::vector<uint8_t> ptrOnly(full.begin(), full.begin() + 12);
+    ptrOnly[7] = 1;
+    // Länge des ersten Records (Dienstverzeichnis) überspringen, zweiten übernehmen
+    size_t pos = 12;
+    auto skipRecord = [&](size_t& p) {
+        while (full[p] != 0) {
+            p += full[p] + 1;
+        }
+        p += 1 + 2 + 2 + 4;
+        const size_t len = (full[p] << 8) | full[p + 1];
+        p += 2 + len;
+    };
+    skipRecord(pos);
+    const size_t second = pos;
+    skipRecord(pos);
+    ptrOnly.insert(ptrOnly.end(), full.begin() + static_cast<std::ptrdiff_t>(second),
+                   full.begin() + static_cast<std::ptrdiff_t>(pos));
+    d.addMessage(ptrOnly.data(), ptrOnly.size());
+    CHECK_FALSE(d.best("v1.3").has_value());
+    auto asks = d.followUps();
+    REQUIRE(asks.size() == 1);
+    CHECK(asks[0].first == "reg._nmos-register._tcp.local");
+    CHECK(asks[0].second == kDnsTypeAny);
+
+    // Antwort auf die Nachfrage ohne A-Record: danach fehlt nur noch der Host
+    feed(d, s);
+    CHECK(d.best("v1.3").has_value()); // der volle Satz enthält auch den A-Record
+    CHECK(d.followUps().empty());
+
+    // TXT-Auswertung
+    const auto txt = parseDnsTxt(records[3].rdata);
+    CHECK(txt.at("api_ver") == "v1.3");
+    CHECK(txt.at("pri") == "5");
+}

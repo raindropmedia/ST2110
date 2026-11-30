@@ -1,6 +1,7 @@
 #include "nmos/NmosServer.h"
 
 #include "core/NetworkInfo.h"
+#include "nmos/MdnsBrowser.h"
 
 #include <arpa/inet.h>
 #include <chrono>
@@ -89,6 +90,22 @@ class NmosServer::HttpClient : public RegistryHttp {
     httplib::Client client_;
 };
 
+// Registry-Zugriff, dessen Ziel sich ändern lässt (Suche per mDNS findet eine andere Registry); nur vom
+// Registrar-Thread benutzt.
+class NmosServer::SwitchableHttp : public RegistryHttp {
+  public:
+    void setTarget(const std::string& host, int port) { client_ = std::make_unique<HttpClient>(host, port); }
+    void clear() { client_.reset(); }
+    bool hasTarget() const { return client_ != nullptr; }
+    int send(const std::string& method, const std::string& path, const std::string& body,
+             std::string& response) override {
+        return client_ ? client_->send(method, path, body, response) : -1;
+    }
+
+  private:
+    std::unique_ptr<HttpClient> client_;
+};
+
 NmosServer::NmosServer(NmosConfig config, MonitorHub& hub, FlowController* controller, TestSender* testSender)
     : config_(std::move(config)), hub_(hub), controller_(controller), testSender_(testSender) {}
 
@@ -162,30 +179,34 @@ bool NmosServer::start(const std::string& bindHost, std::string& error, std::str
     }
 
     if (!config_.registryUrl.empty()) {
-        // "http://host:port[/…]"
-        const std::string prefix = "http://";
-        if (config_.registryUrl.rfind(prefix, 0) != 0) {
-            error = "NMOS-Registry: nur http:// wird unterstützt (" + config_.registryUrl + ").";
-            return false;
-        }
-        std::string rest = config_.registryUrl.substr(prefix.size());
-        rest = rest.substr(0, rest.find('/'));
-        std::string regHost = rest;
-        int regPort = 80;
-        if (const auto colon = rest.rfind(':'); colon != std::string::npos) {
-            regHost = rest.substr(0, colon);
-            try {
-                regPort = std::stoi(rest.substr(colon + 1));
-            } catch (const std::exception&) {
-                regPort = 0;
+        const bool automatic = config_.registryUrl == "auto";
+        registryHttp_ = std::make_unique<SwitchableHttp>();
+        if (!automatic) {
+            // "http://host:port[/…]"
+            const std::string prefix = "http://";
+            if (config_.registryUrl.rfind(prefix, 0) != 0) {
+                error = "NMOS-Registry: nur http:// wird unterstützt (" + config_.registryUrl + ").";
+                return false;
             }
+            std::string rest = config_.registryUrl.substr(prefix.size());
+            rest = rest.substr(0, rest.find('/'));
+            std::string regHost = rest;
+            int regPort = 80;
+            if (const auto colon = rest.rfind(':'); colon != std::string::npos) {
+                regHost = rest.substr(0, colon);
+                try {
+                    regPort = std::stoi(rest.substr(colon + 1));
+                } catch (const std::exception&) {
+                    regPort = 0;
+                }
+            }
+            if (regHost.empty() || regPort < 1 || regPort > 65535) {
+                error = "NMOS-Registry: ungültige Adresse " + config_.registryUrl +
+                        " (erwartet http://host:port oder auto).";
+                return false;
+            }
+            registryHttp_->setTarget(regHost, regPort);
         }
-        if (regHost.empty() || regPort < 1 || regPort > 65535) {
-            error =
-                "NMOS-Registry: ungültige Adresse " + config_.registryUrl + " (erwartet http://host:port).";
-            return false;
-        }
-        registryHttp_ = std::make_unique<HttpClient>(regHost, regPort);
         registrar_ = std::make_unique<NmosRegistrar>(*api_, *registryHttp_);
         // Registriert: mDNS-Ankündigung pausieren; ohne Registry gilt der Peer-to-Peer-Betrieb weiter.
         registrar_->onStateChange([this](bool registered) {
@@ -197,13 +218,37 @@ bool NmosServer::start(const std::string& bindHost, std::string& error, std::str
                 startMdns();
             }
         });
-        registrarThread_ = std::thread([this] {
+        registrarThread_ = std::thread([this, automatic] {
             std::string lastReported;
             const auto start = std::chrono::steady_clock::now();
+            unsigned failures = 0;
             while (!stopping_) {
+                // Suche per mDNS: ohne Ziel, und nach mehreren Fehlschlägen (Registry weg) erneut.
+                if (automatic && !registrar_->registered() &&
+                    (!registryHttp_->hasTarget() || failures >= 5)) {
+                    std::string browseError;
+                    const auto found = browseNmosRegistry(config_.host, "v1.3", 4.0, stopping_, browseError);
+                    failures = 0;
+                    if (found) {
+                        std::cerr << "NMOS-Registry gefunden: " << found->instance << " (" << found->url()
+                                  << ", Priorität " << found->priority << ")\n";
+                        registryHttp_->setTarget(found->ip, found->port);
+                    } else {
+                        registryHttp_->clear();
+                        if (browseError != lastReported) {
+                            lastReported = browseError;
+                            std::cerr << "NMOS-Registry: " << browseError << " (Suche wird wiederholt)\n";
+                        }
+                        for (int i = 0; i < 50 && !stopping_; ++i) {
+                            std::this_thread::sleep_for(std::chrono::milliseconds(100));
+                        }
+                        continue;
+                    }
+                }
                 const double now =
                     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
                 registrar_->step(now);
+                failures = registrar_->registered() || registrar_->lastError().empty() ? 0 : failures + 1;
                 if (registrar_->lastError() != lastReported) {
                     lastReported = registrar_->lastError();
                     if (!lastReported.empty()) {

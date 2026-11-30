@@ -632,8 +632,9 @@ void validateOptions(const Options& o, std::vector<std::string>& errors, std::ve
         if (o.nmosListen.empty()) {
             errors.push_back("--nmos-registry braucht --nmos.");
         }
-        if (o.nmosRegistry.rfind("http://", 0) != 0) {
-            errors.push_back("--nmos-registry erwartet http://host:port (https wird nicht unterstützt).");
+        if (o.nmosRegistry != "auto" && o.nmosRegistry.rfind("http://", 0) != 0) {
+            errors.push_back(
+                "--nmos-registry erwartet http://host:port oder auto (https wird nicht unterstützt).");
         }
     }
     if (!o.httpListen.empty()) {
@@ -1079,9 +1080,9 @@ std::string usageText(const std::string& programName) {
            "0.0.0.0:8091\n"
         << "  --nmos-address <ipv4>       Adresse in den NMOS-Verweisen (Vorgabe: Schnittstelle der "
            "Standardroute)\n"
-        << "  --nmos-registry <url>       Registry für die IS-04-Registrierung (http://host:port); der "
-           "Knoten\n"
-        << "                              meldet sich an, sendet Heartbeats und pausiert die "
+        << "  --nmos-registry <url|auto>  Registry für die IS-04-Registrierung: http://host:port oder auto\n"
+        << "                              (Suche per mDNS _nmos-register._tcp, kleinste Priorität, api_ver\n"
+        << "                              v1.3); der Knoten sendet Heartbeats und pausiert die "
            "mDNS-Ankündigung\n"
         << "  --nmos-label <name>         Name des NMOS-Knotens (Vorgabe st2110-monitor)\n"
         << "  --webui <ordner>            Ordner der Web-Oberfläche\n"

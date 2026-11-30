@@ -166,7 +166,8 @@ std::vector<DnsRecord> parseDnsRecords(const uint8_t* d, size_t size) {
         return out;
     }
     const uint16_t questions = rd16(d + 4);
-    const uint16_t answers = rd16(d + 6);
+    const uint16_t answers =
+        static_cast<uint16_t>(rd16(d + 6) + rd16(d + 8) + rd16(d + 10)); // Antwort, Autorität, Zusatz
     size_t pos = 12;
     std::string name;
     for (uint16_t i = 0; i < questions; ++i) {
@@ -197,6 +198,25 @@ std::vector<DnsRecord> parseDnsRecords(const uint8_t* d, size_t size) {
         }
         pos += len;
         out.push_back(std::move(r));
+    }
+    return out;
+}
+
+std::map<std::string, std::string> parseDnsTxt(const std::vector<uint8_t>& rdata) {
+    std::map<std::string, std::string> out;
+    size_t pos = 0;
+    while (pos < rdata.size()) {
+        const size_t len = rdata[pos++];
+        if (pos + len > rdata.size()) {
+            break;
+        }
+        const std::string item(reinterpret_cast<const char*>(rdata.data() + pos), len);
+        pos += len;
+        if (item.empty()) {
+            continue;
+        }
+        const auto eq = item.find('=');
+        out[lower(item.substr(0, eq))] = eq == std::string::npos ? std::string{} : item.substr(eq + 1);
     }
     return out;
 }

@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <map>
 #include <string>
 #include <vector>
 
@@ -43,8 +44,11 @@ struct DnsRecord {
     std::vector<uint8_t> rdata;
     std::string target; // bei PTR und SRV der dekodierte Name
 };
-// Antwortteil einer Nachricht (für Tests und Diagnose).
+// Alle Records einer Nachricht (Antwort-, Autoritäts- und Zusatzteil).
 std::vector<DnsRecord> parseDnsRecords(const uint8_t* data, size_t size);
+
+// TXT-Zeichenketten "schlüssel=wert" (ohne "=": Wert leer); Schlüssel klein geschrieben.
+std::map<std::string, std::string> parseDnsTxt(const std::vector<uint8_t>& rdata);
 
 // Anfrage mit einer Frage (für Tests).
 std::vector<uint8_t> buildDnsQuery(const std::string& name, uint16_t type, bool unicastResponse = false);

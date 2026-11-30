@@ -94,8 +94,17 @@ void MdnsResponder::run() {
             continue;
         }
         bool match = false;
+        bool unicast = ntohs(from.sin_port) != kMdnsPort; // einfacher Anfragesteller (z. B. unser Browser)
         for (const auto& q : parseDnsQuestions(buf, static_cast<size_t>(n))) {
-            match = match || dnsSdQuestionMatches(service_, q);
+            if (dnsSdQuestionMatches(service_, q)) {
+                match = true;
+                unicast = unicast || q.unicastResponse;
+            }
+        }
+        if (match && unicast) {
+            const auto msg = buildDnsSdResponse(service_, 120);
+            ::sendto(fd_, msg.data(), msg.size(), 0, reinterpret_cast<sockaddr*>(&from), sizeof from);
+            continue;
         }
         // höchstens eine Antwort je 250 ms (mehrere Fragesteller beantworten sich über die Gruppe selbst)
         if (match && Clock::now() - lastReply > std::chrono::milliseconds(250)) {

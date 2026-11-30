@@ -412,4 +412,7 @@ TEST_CASE("Optionen: NMOS und Registry") {
     CHECK(contains(with({"--nmos-registry", "http://10.0.0.5:8080"}).errors, "braucht --nmos"));
     CHECK(contains(with({"--nmos", "0.0.0.0:8091", "--nmos-registry", "https://r:8080"}).errors, "https"));
     CHECK(contains(with({"--nmos", "0.0.0.0:8090"}).errors, "denselben Port"));
+    auto automatic = with({"--nmos", "0.0.0.0:8091", "--nmos-registry", "auto"});
+    REQUIRE(automatic.options.has_value());
+    CHECK(automatic.options->nmosRegistry == "auto");
 }

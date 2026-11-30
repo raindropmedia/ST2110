@@ -20,7 +20,7 @@ struct NmosConfig {
     std::string label = "st2110-monitor";
     std::string host; // angekündigte IPv4-Adresse des Knotens (Teil der hrefs)
     uint16_t port = 8091;
-    std::string registryUrl; // "http://host:port" der Registry (leer: Peer-to-Peer)
+    std::string registryUrl; // "http://host:port" der Registry, "auto" (mDNS-Suche) oder leer
     std::string seed;        // Maschinenkennung für stabile UUIDs
     std::vector<NmosInterface> interfaces;
     unsigned receiversPerKind = 2;

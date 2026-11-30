@@ -30,6 +30,7 @@ add_library(st2110_core STATIC
     src/core/MonitorHub.cpp
     src/core/NmosApi.cpp
     src/core/NmosRegistrar.cpp
+    src/core/RegistryDirectory.cpp
     src/core/NetworkInfo.cpp
     src/core/PacketParser.cpp
     src/core/PixelFormat.cpp
@@ -69,6 +70,7 @@ add_executable(st2110-monitor
     src/demo/DemoSource.cpp
     src/demo/DemoSystemProbe.cpp
     src/discovery/Discovery.cpp
+    src/nmos/MdnsBrowser.cpp
     src/nmos/MdnsResponder.cpp
     src/nmos/NmosServer.cpp
     src/web/WebServer.cpp
