@@ -19,6 +19,7 @@ add_library(st2110_core STATIC
     src/core/AncAnalyzer.cpp
     src/core/AudioFormat.cpp
     src/core/AudioPacketAnalyzer.cpp
+    src/core/DnsSd.cpp
     src/core/FrameRate.cpp
     src/core/Histogram.cpp
     src/core/JpegXs.cpp
@@ -27,6 +28,7 @@ add_library(st2110_core STATIC
     src/core/FlowMonitor.cpp
     src/core/FlowTable.cpp
     src/core/MonitorHub.cpp
+    src/core/NmosApi.cpp
     src/core/NetworkInfo.cpp
     src/core/PacketParser.cpp
     src/core/PixelFormat.cpp
@@ -44,6 +46,7 @@ add_library(st2110_core STATIC
     src/core/TestSignal.cpp
     src/core/TimeSeries.cpp
     src/core/TimingStats.cpp
+    src/core/Uuid.cpp
     src/core/VideoPacketAnalyzer.cpp
     src/core/VideoTimingModel.cpp
 )
@@ -65,6 +68,8 @@ add_executable(st2110-monitor
     src/demo/DemoSource.cpp
     src/demo/DemoSystemProbe.cpp
     src/discovery/Discovery.cpp
+    src/nmos/MdnsResponder.cpp
+    src/nmos/NmosServer.cpp
     src/web/WebServer.cpp
 )
 target_link_libraries(st2110-monitor PRIVATE st2110_core httplib::httplib Threads::Threads)

@@ -7,6 +7,7 @@ add_executable(st2110_tests
     test_histogram.cpp
     test_jxs.cpp
     test_monitor.cpp
+    test_nmos.cpp
     test_options.cpp
     test_pixel_formats.cpp
     test_preview.cpp

@@ -147,6 +147,12 @@ erzeugt der Messplatz selbst als Pixelgruppen (für 4:2:2 10 Bit bitgleich zum b
 bisher über `st20p_tx`, alle anderen Formate und GPM über `st20_tx` (Frame-Ebene); 4:2:0 nur progressiv. Noch nicht auf Hardware
 geprüft (ADR 0009).
 
+**NMOS (IS-04/IS-05, ohne Registry):** `--nmos 0.0.0.0:8091` startet eine Node API (v1.3) und eine Connection API (v1.1) und kündigt den Knoten per mDNS
+(`_nmos-node._tcp`) an; `--nmos-address` und `--nmos-label` passen Adresse und Namen an. Die Testsender erscheinen als Sender (Starten, Stoppen, Ziel ändern per
+`staged`/`active`, SDP unter `transportfile`), dazu gibt es je Flow-Art zwei Empfänger („Messplätze“): Aktivieren mit SDP oder Adresse legt einen überwachten Flow an,
+Deaktivieren entfernt ihn. Nur sofortige Aktivierung, ein Gleis, ohne Anmeldung (nur im Messnetz); ungeprüft gegen einen echten Controller ([ADR 0011](docs/adr/0011-nmos-is04-is05-ohne-registry.md)).
+Beispiel: `curl localhost:8091/x-nmos/node/v1.3/senders`, `curl -X PATCH localhost:8091/x-nmos/connection/v1.1/single/senders/<id>/staged -d '{"master_enable":true,"activation":{"mode":"activate_immediate"}}'`.
+
 **JPEG XS (ST 2110-22):** `--jxs <ip:port[,format=1920x1080p50,pt=112,…]>` oder per `--sdp` (`jxsv`), in der Oberfläche und über die Erkennung
 (Bildanfänge mit SOC-Marker hinter dem 4-Byte-Kopf nach RFC 9134). Tab „JPEG XS ST 2110-22“: Paketierung (K), Übertragungsmodus (T), Halbbild (I),
 F-, SEP- und P-Zähler, Verluste, Pakete und Bytes je Bild (konstante oder schwankende Datenrate, Bits je Pixel), Datenrate, Zeitstempelschritt, erstes

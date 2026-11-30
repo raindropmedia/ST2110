@@ -206,6 +206,12 @@ struct Options {
 
     // Web-Oberfläche: "adresse:port", leer = aus.
     std::string httpListen = "127.0.0.1:8090";
+    // NMOS-Knoten (IS-04 Node API und IS-05 Connection API ohne Registry, Ankündigung per mDNS):
+    // "adresse:port", leer = aus (--nmos). nmosAddress ist die Adresse in den Verweisen und im mDNS-Eintrag
+    // (leer: Adresse der Schnittstelle mit der Standardroute), nmosLabel der Name des Knotens.
+    std::string nmosListen;
+    std::string nmosAddress;
+    std::string nmosLabel = "st2110-monitor";
     // Ordner mit index.html (Vorgabe: beim Bauen festgelegt).
     std::string webuiDir;
 };

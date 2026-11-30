@@ -8,6 +8,7 @@
 #include "demo/DemoSystemProbe.h"
 #include "demo/DemoTxBackend.h"
 #include "discovery/Discovery.h"
+#include "nmos/NmosServer.h"
 #include "web/WebServer.h"
 
 #ifdef ST2110_WITH_MTL
@@ -221,6 +222,26 @@ int main(int argc, char** argv) {
                   << "/\n";
     }
 
+    std::unique_ptr<NmosServer> nmos;
+    if (!options.nmosListen.empty()) {
+        NmosConfig nc;
+        nc.label = options.nmosLabel;
+        nc.host = options.nmosAddress;
+        std::string host;
+        parseListen(options.nmosListen, host, nc.port);
+        nmos = std::make_unique<NmosServer>(nc, hub, controller, testSender);
+        std::string error;
+        std::string warning;
+        if (!nmos->start(host, error, warning)) {
+            std::cerr << "Fehler: " << error << '\n';
+            return 2;
+        }
+        if (!warning.empty()) {
+            std::cerr << "Hinweis: " << warning << '\n';
+        }
+        std::cerr << "NMOS-Knoten: http://" << nmos->config().host << ':' << nc.port << "/x-nmos/\n";
+    }
+
     writeLine(hub.startRecord());
 
     const auto start = Clock::now();
@@ -238,6 +259,7 @@ int main(int argc, char** argv) {
         }
     }
 
+    nmos.reset();
     web.reset();
     discovery.reset();
     demoTestSender.reset();

@@ -611,6 +611,23 @@ void validateOptions(const Options& o, std::vector<std::string>& errors, std::ve
     if (o.intervalSec == 0) {
         errors.push_back("Berichtsabstand muss mindestens 1 s sein.");
     }
+    if (!o.nmosListen.empty()) {
+        std::string host;
+        uint16_t port = 0;
+        if (!parseListen(o.nmosListen, host, port)) {
+            errors.push_back("--nmos erwartet adresse:port, z. B. 0.0.0.0:8091.");
+        } else {
+            warnings.push_back("Der NMOS-Knoten ist ohne Anmeldung erreichbar (" + o.nmosListen +
+                               "): IS-05 kann Sender starten und Flows anlegen; nur im Messnetz betreiben.");
+            if (!o.httpListen.empty()) {
+                std::string wh;
+                uint16_t wp = 0;
+                if (parseListen(o.httpListen, wh, wp) && wp == port) {
+                    errors.push_back("--nmos und --http nutzen denselben Port.");
+                }
+            }
+        }
+    }
     if (!o.httpListen.empty()) {
         std::string host;
         uint16_t port = 0;
@@ -797,6 +814,21 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
         {"--http",
          [&](const std::string& v) {
              o.httpListen = v;
+             return !v.empty();
+         }},
+        {"--nmos",
+         [&](const std::string& v) {
+             o.nmosListen = v;
+             return !v.empty();
+         }},
+        {"--nmos-address",
+         [&](const std::string& v) {
+             o.nmosAddress = v;
+             return isIpv4Address(v);
+         }},
+        {"--nmos-label",
+         [&](const std::string& v) {
+             o.nmosLabel = v;
              return !v.empty();
          }},
         {"--webui",
@@ -1028,6 +1060,13 @@ std::string usageText(const std::string& programName) {
         << "  --duration <s>              Messdauer, 0 = bis Strg+C\n"
         << "  --output <datei|->          JSON Lines an Datei anhängen, - = keine (Vorgabe stdout)\n"
         << "  --http <adresse:port>       Web-Oberfläche (Vorgabe 127.0.0.1:8090); --no-http aus\n"
+        << "  --nmos <adresse:port>       NMOS-Knoten ohne Registry (IS-04 Node API, IS-05 Connection API,\n"
+        << "                              mDNS-Ankündigung); Testsender erscheinen als Sender, je Flow-Art\n"
+        << "                              zwei Empfänger (Messplätze). Ohne Anmeldung! Beispiel "
+           "0.0.0.0:8091\n"
+        << "  --nmos-address <ipv4>       Adresse in den NMOS-Verweisen (Vorgabe: Schnittstelle der "
+           "Standardroute)\n"
+        << "  --nmos-label <name>         Name des NMOS-Knotens (Vorgabe st2110-monitor)\n"
         << "  --webui <ordner>            Ordner der Web-Oberfläche\n"
         << "  --lcores <liste>            CPU-Kerne für MTL, z. B. 4-7\n"
         << "  --log-level <stufe>         debug, info, notice, warning, error\n"
