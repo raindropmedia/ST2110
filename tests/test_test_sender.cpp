@@ -356,3 +356,45 @@ TEST_CASE("SDP des Testsenders: Rückweg über flowsFromSdp für Video, Ton, ANC
     CHECK(flowsFromSdp(flowToSdp(sdi, ""), errors).at(0).hbrmt.has_value());
     CHECK(sender.sdp("t99", error).empty());
 }
+
+TEST_CASE("Testsender: JPEG XS anlegen, prüfen, SDP, JSON") {
+    FakeBackend backend;
+    TestSender sender(backend, 4, "0000:01:00.1", "192.168.211.101");
+    std::string id, error;
+    FlowConfig jxs;
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,format=1920x1080i50,depth=12,bpp=5/2,pt=112", jxs,
+                          error));
+    CHECK(jxs.jxs->format.pixel.depth == 12);
+    CHECK(jxs.jxs->bppNumerator == 5);
+    CHECK(jxs.jxs->bppDenominator == 2);
+    REQUIRE(sender.add(jxs, false, id, error));
+
+    const std::string sdp = sender.sdp(id, error);
+    CHECK(sdp.find("a=rtpmap:112 jxsv/90000") != std::string::npos);
+    CHECK(sdp.find(
+              "packetmode=0; sampling=YCbCr-4:2:2; width=1920; height=1080; exactframerate=25; depth=12;") !=
+          std::string::npos);
+    CHECK(sdp.find("interlace") != std::string::npos);
+    std::vector<std::string> errors;
+    auto back = flowsFromSdp(sdp, errors);
+    REQUIRE(back.size() == 1);
+    REQUIRE(back[0].jxs);
+    CHECK(back[0].jxs->format.width == 1920);
+
+    const auto json = sender.toJson();
+    REQUIRE(json["flows"].size() == 1);
+    CHECK(json["flows"][0]["kind"] == "jxs");
+    CHECK(json["flows"][0]["jxs"]["depth"] == 12);
+    CHECK(json["flows"][0]["jxs"]["bppDenominator"] == 2);
+    CHECK(json["flows"][0]["label"] == "Test-JPEG-XS t1");
+
+    // Abgelehnt: Slice-Paketierung, 16 Bit, zu hohe Bitrate
+    FlowConfig bad;
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.2:20000,packetization=1", bad, error));
+    CHECK_FALSE(sender.add(bad, false, id, error));
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.3:20000", bad, error));
+    bad.jxs->bppNumerator = 40;
+    CHECK_FALSE(sender.add(bad, false, id, error));
+    FlowConfig badDepth;
+    CHECK_FALSE(parseFlowSpec(Media::Jxs, "239.211.4.4:20000,depth=16", badDepth, error));
+}

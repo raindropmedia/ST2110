@@ -82,3 +82,31 @@ TEST_CASE("Testsignal: Testton als L24 Big Endian") {
     const auto v16 = static_cast<int16_t>(l16[2] << 8 | l16[3]);
     CHECK(v16 / 32767.0 == doctest::Approx(reference[1]).epsilon(1e-3));
 }
+
+TEST_CASE("PlanarPatternGenerator: Größen, Werte im Bereich, Bewegung, Halbbilder") {
+    PlanarPatternGenerator gen(64, 36, false, 10);
+    CHECK(gen.lumaSamples() == 64u * 36u);
+    CHECK(gen.chromaSamples() == 32u * 36u);
+    std::vector<uint16_t> y(gen.lumaSamples()), cb(gen.chromaSamples()), cr(gen.chromaSamples());
+    gen.render(y.data(), cb.data(), cr.data(), 0.5);
+    for (auto v : y) {
+        CHECK(v >= 64);
+        CHECK(v <= 940);
+    }
+    for (auto v : cb) {
+        CHECK(v >= 64);
+        CHECK(v <= 960);
+    }
+    auto first = y;
+    gen.render(y.data(), cb.data(), cr.data(), 2.5);
+    CHECK(first != y); // Quadrat hat sich bewegt
+
+    PlanarPatternGenerator field(64, 36, true, 8);
+    CHECK(field.lumaSamples() == 64u * 18u);
+    std::vector<uint16_t> a(field.lumaSamples()), b(field.lumaSamples()), c(field.chromaSamples());
+    field.render(a.data(), c.data(), c.data(), 0.5, false);
+    field.render(b.data(), c.data(), c.data(), 0.5, true);
+    for (auto v : a) {
+        CHECK(v <= 235);
+    }
+}

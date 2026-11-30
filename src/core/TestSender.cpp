@@ -73,6 +73,23 @@ bool TestSender::validate(const FlowConfig& flow, const std::string& ignoreId, s
         flow.video->format.interlaced) {
         errors.push_back("Das Testbild für YCbCr 4:2:0 gibt es nur progressiv (kein Zeilensprung).");
     }
+    if (flow.jxs) {
+        if (flow.jxs->packetization != 0) {
+            errors.push_back(
+                "Der JPEG-XS-Testsender sendet nur mit Codestream-Paketierung (packetization=0).");
+        }
+        const int depth = flow.jxs->format.pixel.depth;
+        if (depth != 8 && depth != 10 && depth != 12) {
+            errors.push_back("Der JPEG-XS-Testsender kodiert mit 8, 10 oder 12 Bit.");
+        }
+        const double bpp = static_cast<double>(flow.jxs->bppNumerator) / flow.jxs->bppDenominator;
+        if (bpp < 0.5 || bpp > 24.0) {
+            errors.push_back("Bitrate des JPEG-XS-Testsenders außerhalb von 0,5 … 24 Bit je Pixel.");
+        }
+        if (flow.jxs->format.width % 2 != 0) {
+            errors.push_back("Der JPEG-XS-Testsender braucht eine gerade Breite (4:2:2).");
+        }
+    }
     for (const auto& e : entries_) {
         if (e->id != ignoreId && e->flow.primary().ip == flow.primary().ip &&
             e->flow.primary().udpPort == flow.primary().udpPort) {
@@ -104,6 +121,7 @@ bool TestSender::add(FlowConfig flow, bool startNow, std::string& id, std::strin
             flow.label = std::string(flow.video   ? "Testbild "
                                      : flow.audio ? "Testton "
                                      : flow.anc   ? "Testdaten "
+                                     : flow.jxs   ? "Test-JPEG-XS "
                                                   : "Test-SDI ") +
                          entry->id;
         }
@@ -300,6 +318,16 @@ nlohmann::json TestSender::toJson() const {
         } else if (f.anc) {
             item["anc"] =
                 json{{"rate", frameRateName(f.anc->format.rate)}, {"interlaced", f.anc->format.interlaced}};
+        } else if (f.jxs) {
+            const auto& v = f.jxs->format;
+            item["jxs"] = json{{"width", v.width},
+                               {"height", v.height},
+                               {"rate", frameRateName(v.rate)},
+                               {"interlaced", v.interlaced},
+                               {"depth", v.pixel.depth},
+                               {"bppNumerator", f.jxs->bppNumerator},
+                               {"bppDenominator", f.jxs->bppDenominator},
+                               {"packetization", f.jxs->packetization}};
         } else if (f.hbrmt) {
             item["hbrmt"] = json{{"frame", "SD 625, 25 Hz, 4:2:2 10 Bit"}, {"datagramsPerFrame", 982}};
         } else {

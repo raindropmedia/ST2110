@@ -104,6 +104,38 @@ class PixelPatternGenerator {
     std::vector<uint8_t> boxGroup_; // eine Pixelgruppe in der Farbe des Quadrats
 };
 
+// Testbild als planares YCbCr 4:2:2 mit 16-Bit-Wörtern (Wert in den unteren Bits, begrenzter Bereich, BT.709)
+// für Encoder wie SVT-JPEG-XS; gleicher Inhalt wie TestPatternGenerator (Farbbalken, Grautreppe, laufendes
+// Quadrat, Blitz). Bei Zeilensprung gehört zu jedem Halbbild ein eigenes Bild mit der halben Höhe.
+class PlanarPatternGenerator {
+  public:
+    // width gerade; depth 8, 10 oder 12
+    PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth);
+
+    uint32_t width() const { return width_; }
+    uint32_t linesPerFrame() const { return interlaced_ ? height_ / 2 : height_; }
+    // Werte je Ebene: Y width × Zeilen, Cb und Cr width/2 × Zeilen (Zeilenabstand = Breite der Ebene)
+    size_t lumaSamples() const { return static_cast<size_t>(width_) * linesPerFrame(); }
+    size_t chromaSamples() const { return static_cast<size_t>(width_ / 2) * linesPerFrame(); }
+
+    void render(uint16_t* y, uint16_t* cb, uint16_t* cr, double timeSec, bool secondField = false) const;
+
+  private:
+    struct Line {
+        std::vector<uint16_t> y, cb, cr;
+    };
+    uint32_t width_;
+    uint32_t height_;
+    bool interlaced_;
+    int depth_;
+    uint32_t barsEnd_;
+    uint32_t rampEnd_;
+    uint32_t box_;
+    uint32_t boxY_;
+    Line bars_, ramp_, bottom_, flash_;
+    uint16_t boxY16_ = 0, boxCb_ = 0, boxCr_ = 0;
+};
+
 // Testton (wie generateTestTone: 1 kHz links mit EBU-Kennung, 2 kHz rechts, −18 dBFS) als PCM Big Endian
 // mit 16 oder 24 Bit, verschachtelt, für frames Abtastwerte je Kanal ab sampleIndex.
 void renderTestTonePcm(uint8_t* dst, uint64_t sampleIndex, size_t frames, uint16_t channels,

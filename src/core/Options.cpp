@@ -204,6 +204,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     AncFlow anc;
     HbrmtFlow hbrmt;
     JxsFlow jxs;
+    int jxsDepth = 0; // 0 = Vorgabe des Formats (10 Bit)
     std::optional<FlowAddress> red;
     std::string source, redSource;
     for (size_t i = 1; i < parts.size(); ++i) {
@@ -242,6 +243,12 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             if (ok) {
                 jxs.bppNumerator = num;
                 jxs.bppDenominator = den;
+            }
+        } else if (key == "depth" && media == Media::Jxs) {
+            unsigned d = 0;
+            ok = parseUnsigned(value, d) && (d == 8 || d == 10 || d == 12);
+            if (ok) {
+                jxsDepth = static_cast<int>(d);
             }
         } else if (key == "packetization" && media == Media::Jxs) {
             unsigned m = 0;
@@ -330,6 +337,9 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     case Media::Jxs:
         jxs.primary = *address;
         jxs.redundant = red;
+        if (jxsDepth != 0) {
+            jxs.format.pixel.depth = jxsDepth;
+        }
         flow.jxs = jxs;
         break;
     case Media::Hbrmt:
@@ -713,6 +723,11 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
              txSpecs.emplace_back(Media::Anc, v);
              return !v.empty();
          }},
+        {"--tx-jxs",
+         [&](const std::string& v) {
+             txSpecs.emplace_back(Media::Jxs, v);
+             return !v.empty();
+         }},
         {"--tx-hbrmt",
          [&](const std::string& v) {
              txSpecs.emplace_back(Media::Hbrmt, v);
@@ -860,6 +875,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
             const char* option = media == Media::Video   ? "--tx-video "
                                  : media == Media::Audio ? "--tx-audio "
                                  : media == Media::Anc   ? "--tx-anc "
+                                 : media == Media::Jxs   ? "--tx-jxs "
                                                          : "--tx-hbrmt ";
             result.errors.push_back(option + spec + ": " + error);
             continue;
@@ -868,6 +884,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
             flow.label = media == Media::Video   ? "Testsender Video"
                          : media == Media::Audio ? "Testsender Ton"
                          : media == Media::Anc   ? "Testsender ANC"
+                         : media == Media::Jxs   ? "Testsender JPEG XS"
                                                  : "Testsender ST 2022-6";
         }
         o.txFlows.push_back(flow);
@@ -985,6 +1002,9 @@ std::string usageText(const std::string& programName) {
         << "  --tx-anc <ip:port[,…]>      Testdaten ST 2110-40 (Zeitcode, AFD, Untertitel, Payload-ID; "
            "Platzhalter);\n"
         << "                              Schlüssel: format=1920x1080p50 (Bildrate), pt=100, name\n"
+        << "  --tx-jxs <ip:port[,…]>      Testbild als JPEG XS (ST 2110-22, SVT-JPEG-XS-Encoder); Schlüssel: "
+           "format, bpp (z. B. 3 oder 5/2),\n"
+        << "                              depth (8, 10, 12), pt=112, name\n"
         << "  --tx-hbrmt <ip:port[,…]>    Test-SDI nach ST 2022-6 (SD 625, 25 Hz; Platzhalterdaten); "
            "Schlüssel: pt=98, name\n"
         << "  --tx-video <ip:port[,…]>    Testbild (Farbbalken, laufendes Quadrat, Sekunden-Blitz);\n"

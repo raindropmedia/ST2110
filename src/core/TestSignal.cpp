@@ -307,6 +307,69 @@ void PixelPatternGenerator::render(uint8_t* dst, double t, bool secondField) con
     }
 }
 
+PlanarPatternGenerator::PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth)
+    : width_(width & ~1u), height_(height), interlaced_(interlaced), depth_(depth) {
+    barsEnd_ = height * 2 / 3;
+    rampEnd_ = height * 5 / 6;
+    box_ = std::max<uint32_t>(4, height / 6) & ~1u;
+    boxY_ = barsEnd_ + (rampEnd_ - barsEnd_ - std::min(box_, rampEnd_ - barsEnd_)) / 2;
+    const PixelFormat pf{Sampling::Ycbcr422, depth};
+    PreviewImage image;
+    renderTestPattern(image, width_, height, 0.5, 0, false);
+    PreviewImage flash;
+    renderTestPattern(flash, width_, height, 0.0, 0, false);
+    auto build = [&](const PreviewImage& img, uint32_t y) {
+        Line line;
+        line.y.resize(width_);
+        line.cb.resize(width_ / 2);
+        line.cr.resize(width_ / 2);
+        const auto* row = reinterpret_cast<const Rgb8*>(img.rgb.data() + static_cast<size_t>(y) * width_ * 3);
+        for (uint32_t x = 0; x < width_; x += 2) {
+            const Comps a = toComps(pf, row[x]);
+            const Comps b = toComps(pf, row[x + 1]);
+            const Comps c = average(a, b);
+            line.y[x] = static_cast<uint16_t>(a.a);
+            line.y[x + 1] = static_cast<uint16_t>(b.a);
+            line.cb[x / 2] = static_cast<uint16_t>(c.b);
+            line.cr[x / 2] = static_cast<uint16_t>(c.c);
+        }
+        return line;
+    };
+    bars_ = build(image, 0);
+    ramp_ = build(image, barsEnd_);
+    bottom_ = build(image, height - 1);
+    flash_ = build(flash, height - 1);
+    const Comps box = toComps(pf, Rgb8{235, 64, 32});
+    boxY16_ = static_cast<uint16_t>(box.a);
+    boxCb_ = static_cast<uint16_t>(box.b);
+    boxCr_ = static_cast<uint16_t>(box.c);
+}
+
+void PlanarPatternGenerator::render(uint16_t* y, uint16_t* cb, uint16_t* cr, double t,
+                                    bool secondField) const {
+    const bool flash = std::fmod(t, 1.0) < 0.08;
+    const double phase = std::fmod(t * 0.25, 1.0);
+    const uint32_t boxX = static_cast<uint32_t>(phase * (width_ - box_)) & ~1u;
+    const uint32_t lines = linesPerFrame();
+    for (uint32_t i = 0; i < lines; ++i) {
+        const uint32_t row = interlaced_ ? 2 * i + (secondField ? 1 : 0) : i;
+        const Line* src = row < barsEnd_ ? &bars_ : row < rampEnd_ ? &ramp_ : (flash ? &flash_ : &bottom_);
+        uint16_t* dy = y + static_cast<size_t>(i) * width_;
+        uint16_t* dcb = cb + static_cast<size_t>(i) * (width_ / 2);
+        uint16_t* dcr = cr + static_cast<size_t>(i) * (width_ / 2);
+        std::memcpy(dy, src->y.data(), width_ * sizeof(uint16_t));
+        std::memcpy(dcb, src->cb.data(), (width_ / 2) * sizeof(uint16_t));
+        std::memcpy(dcr, src->cr.data(), (width_ / 2) * sizeof(uint16_t));
+        if (row >= boxY_ && row < boxY_ + box_) {
+            for (uint32_t x = boxX; x < boxX + box_ && x + 1 < width_; x += 2) {
+                dy[x] = dy[x + 1] = boxY16_;
+                dcb[x / 2] = boxCb_;
+                dcr[x / 2] = boxCr_;
+            }
+        }
+    }
+}
+
 void renderTestTonePcm(uint8_t* dst, uint64_t sampleIndex, size_t frames, uint16_t channels,
                        uint32_t sampleRate, uint8_t bitDepth) {
     std::vector<float> samples;

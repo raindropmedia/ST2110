@@ -865,6 +865,9 @@
     if (f.kind === 'video') {
       spec.push(`format=${f.video.width}x${f.video.height}${f.video.interlaced ? 'i' : 'p'}${f.video.rate}`,
                 `sampling=${f.video.sampling}`, `depth=${f.video.depth}`, `packing=${f.video.packing}`);
+    } else if (f.kind === 'jxs') {
+      spec.push(`format=${f.jxs.width}x${f.jxs.height}${f.jxs.interlaced ? 'i' : 'p'}${f.jxs.rate}`, `depth=${f.jxs.depth}`,
+                `bpp=${f.jxs.bppNumerator}/${f.jxs.bppDenominator}`);
     } else if (f.kind === 'anc') {
       spec.push(`format=1920x1080${f.anc.interlaced ? 'i' : 'p'}${f.anc.rate}`);
     } else if (f.kind === 'audio') {
@@ -899,6 +902,12 @@
       out.sampling = f.sampling.value;
       out.depth = f.depth.value;
       out.packing = f.packing.value;
+    } else if (kind === 'jxs') {
+      out.resolution = f.resolution.value.trim();
+      out.rate = f.rate.value;
+      out.interlaced = f.interlaced.checked;
+      out.depth = f.jxsDepth.value;
+      out.bpp = f.bpp.value.trim();
     } else if (kind === 'anc') {
       out.rate = f.rate.value;
       out.interlaced = f.interlaced.checked;
@@ -917,6 +926,8 @@
     if (v.kind === 'video') {
       spec.push(`format=${v.resolution}${v.interlaced ? 'i' : 'p'}${v.rate}`, `sampling=${v.sampling}`, `depth=${v.depth}`, `packing=${v.packing}`);
       if (+v.startVrx > 0) spec.push(`start-vrx=${+v.startVrx}`);
+    } else if (v.kind === 'jxs') {
+      spec.push(`format=${v.resolution}${v.interlaced ? 'i' : 'p'}${v.rate}`, `depth=${v.depth}`, `bpp=${v.bpp}`);
     } else if (v.kind === 'anc') {
       spec.push(`format=1920x1080${v.interlaced ? 'i' : 'p'}${v.rate}`);
     } else if (v.kind === 'audio') spec.push(`format=L${v.bitDepth}/${v.sampleRate}/${v.channels}`, `ptime=${v.ptime}`);
@@ -940,6 +951,13 @@
       if (v.sampling === 'YCbCr-4:2:0' && v.interlaced) { est.className = 'hint warn'; est.textContent = 'YCbCr 4:2:0 gibt es als Testbild nur progressiv.'; return; }
       est.textContent = `Nutzdaten ca. ${fmt(gbit, 2)} Gbit/s (auf der Leitung rund 5 % mehr).`;
       if (gbit * 1.05 > 9.5) { est.className = 'hint warn'; est.textContent += ' Mehr, als ein 10G-Link trägt.'; }
+    } else if (kind === 'jxs') {
+      const m = /^(\d+)x(\d+)$/.exec(v.resolution);
+      const bm = /^(\d+)(?:\/(\d+))?$/.exec(v.bpp);
+      if (!m || !bm) { est.textContent = 'Auflösung als Breite x Höhe und Bitrate als 3 oder 5/2 angeben.'; return; }
+      const bpp = +bm[1] / (bm[2] ? +bm[2] : 1);
+      const mbit = +m[1] * (v.interlaced ? +m[2] / 2 : +m[2]) * bpp * parseFloat(v.rate) / 1e6;
+      est.textContent = `Codestream ca. ${fmt(mbit, 0)} Mbit/s bei ${fmt(bpp, 2)} Bit je Pixel (auf der Leitung rund 5 % mehr).`;
     } else if (kind === 'anc') {
       est.textContent = 'Vier ANC-Pakete je Bild (Payload-ID, Zeitcode, AFD, CEA-708) mit Platzhalter-Nutzdaten; sehr geringe Last.';
     } else if (kind === 'hbrmt') {
@@ -958,7 +976,7 @@
   function nextTxAddress(kind) {
     const used = new Set(((state.tx && state.tx.flows) || []).map(f => `${f.ip}:${f.udpPort}`));
     for (let i = 1; i < 250; ++i) {
-      const a = { video: `239.211.0.${i}:20000`, audio: `239.211.1.${i}:30000`, anc: `239.211.2.${i}:40000`, hbrmt: `239.211.3.${i}:5004` }[kind] || `239.211.0.${i}:20000`;
+      const a = { video: `239.211.0.${i}:20000`, audio: `239.211.1.${i}:30000`, anc: `239.211.2.${i}:40000`, hbrmt: `239.211.3.${i}:5004`, jxs: `239.211.4.${i}:20000` }[kind] || `239.211.0.${i}:20000`;
       if (!used.has(a)) return a;
     }
     return '';
@@ -977,7 +995,7 @@
     f.kind.disabled = false;
     f.address.value = nextTxAddress(f.kind.value);
     f.name.value = '';
-    f.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98 }[f.kind.value] || 96;
+    f.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98, jxs: 112 }[f.kind.value] || 96;
     $('txFormTitle').textContent = 'Testsender anlegen';
     $('txSubmit').textContent = 'Anlegen und senden';
     $('txSave').hidden = false;
@@ -1003,6 +1021,12 @@
       e.sampling.value = f.video.sampling;
       e.depth.value = String(f.video.depth);
       e.packing.value = f.video.packing;
+    } else if (f.kind === 'jxs') {
+      e.resolution.value = `${f.jxs.width}x${f.jxs.height}`;
+      e.rate.value = f.jxs.rate;
+      e.interlaced.checked = f.jxs.interlaced;
+      e.jxsDepth.value = String(f.jxs.depth);
+      e.bpp.value = f.jxs.bppDenominator === 1 ? String(f.jxs.bppNumerator) : `${f.jxs.bppNumerator}/${f.jxs.bppDenominator}`;
     } else if (f.kind === 'anc') {
       e.rate.value = f.anc.rate;
       e.interlaced.checked = f.anc.interlaced;
@@ -1328,6 +1352,7 @@
         const running = f.state === 'sending' || f.state === 'starting';
         const rate = f.kind === 'video'
           ? fmt(txVideoGbit(f.video.width, f.video.height, parseFloat(f.video.rate), f.video.interlaced, f.video.sampling, f.video.depth) * 1000, 0) + ' Mbit/s'
+          : f.kind === 'jxs' ? fmt(f.jxs.width * (f.jxs.interlaced ? f.jxs.height / 2 : f.jxs.height) * f.jxs.bppNumerator / f.jxs.bppDenominator * parseFloat(f.jxs.rate) / 1e6, 0) + ' Mbit/s'
           : f.kind === 'anc' ? '< 1 Mbit/s'
           : f.kind === 'hbrmt' ? '270 Mbit/s'
           : fmt(f.audio.sampleRate * f.audio.channels * f.audio.bitDepth / 1e6, 2) + ' Mbit/s';
@@ -1427,7 +1452,7 @@
     const f = $('txForm').elements;
     delete f.address.dataset.touched;
     f.address.value = nextTxAddress(e.target.value);
-    f.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98 }[e.target.value] || 96;
+    f.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98, jxs: 112 }[e.target.value] || 96;
     updateTxForm();
   });
   updateTxForm();

@@ -25,3 +25,15 @@ TEST_CASE("Alle Namen lassen sich zurücklesen") {
         CHECK(parseFrameRate(frameRateName(rate)) == rate);
     }
 }
+
+TEST_CASE("Bildrate als Bruch") {
+    uint32_t n = 0, d = 0;
+    frameRateFraction(FrameRate::P59_94, n, d);
+    CHECK(n == 60000);
+    CHECK(d == 1001);
+    frameRateFraction(FrameRate::P25, n, d);
+    CHECK(n == 25);
+    CHECK(d == 1);
+    frameRateFraction(FrameRate::P23_98, n, d);
+    CHECK(n == 24000);
+}

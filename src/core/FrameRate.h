@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -18,6 +19,9 @@ std::string frameRateName(FrameRate rate);
 
 // Bild- bzw. Halbbilddauer in Nanosekunden.
 double framePeriodNs(FrameRate rate);
+
+// Rate als Bruch (59.94 -> 60000/1001, 25 -> 25/1).
+void frameRateFraction(FrameRate rate, uint32_t& numerator, uint32_t& denominator);
 
 // Alle gültigen Namen, kommagetrennt (für Hilfetexte und Fehlermeldungen).
 std::string frameRateNames();

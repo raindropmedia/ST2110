@@ -20,4 +20,8 @@ add_executable(st2110_tests
     ../src/demo/DemoSystemProbe.cpp
 )
 target_link_libraries(st2110_tests PRIVATE st2110_core doctest::doctest)
+if(SVTJXS_FOUND)
+    target_sources(st2110_tests PRIVATE test_jxs_encoder.cpp ../src/jxs/JxsEncoder.cpp)
+    target_link_libraries(st2110_tests PRIVATE PkgConfig::SVTJXS)
+endif()
 add_test(NAME st2110_tests COMMAND st2110_tests)

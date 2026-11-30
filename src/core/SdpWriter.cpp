@@ -90,6 +90,14 @@ std::string flowToSdp(const FlowConfig& f, const std::string& sourceIp) {
             s << "a=fmtp:" << pt
               << " DID_SDID={0x41,0x01}; DID_SDID={0x60,0x60}; DID_SDID={0x41,0x05}; "
                  "DID_SDID={0x61,0x01}\r\n";
+        } else if (f.jxs) {
+            const auto& v = f.jxs->format;
+            s << "a=rtpmap:" << pt << " jxsv/90000\r\n";
+            s << "a=fmtp:" << pt << " packetmode=" << static_cast<int>(f.jxs->packetization)
+              << "; sampling=YCbCr-4:2:2; width=" << v.width << "; height=" << v.height
+              << "; exactframerate=" << exactRate(v) << "; depth=" << v.pixel.depth
+              << "; TCS=SDR; colorimetry=BT709; RANGE=NARROW; TP=2110TPNL; SSN=ST2110-22:2019"
+              << (v.interlaced ? "; interlace" : "") << "\r\n";
         } else {
             s << "a=rtpmap:" << pt << " SMPTE2022-6/27000000\r\n";
         }

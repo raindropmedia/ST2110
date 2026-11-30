@@ -3,6 +3,9 @@
 #include "core/AncAnalyzer.h"
 #include "core/TestSender.h"
 #include "core/TestSignal.h"
+#ifdef ST2110_WITH_SVT_JPEGXS
+#include "jxs/JxsEncoder.h"
+#endif
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -244,6 +247,14 @@ struct TxSession : TxBackend::Session {
     std::atomic<uint16_t> framedNext{0};
     std::mutex framedMutex;
     std::condition_variable framedCv;
+    // ST 2110-22: Das Testbild kodiert der SVT-JPEG-XS-Encoder in einem eigenen Thread direkt in die
+    // Bildpuffer von st22_tx (Codestream-Paketierung, MTL setzt die RFC-9134-Köpfe).
+    st22_tx_handle jxsTx = nullptr;
+#ifdef ST2110_WITH_SVT_JPEGXS
+    std::unique_ptr<JxsEncoder> jxsEncoder;
+    std::unique_ptr<PlanarPatternGenerator> planar;
+#endif
+    size_t jxsBytes[3] = {0, 0, 0};
     // ST 2022-6: RTP-Passthrough über eine st20-Sitzung auf RTP-Ebene (MTL kennt ST 2022-6 nicht).
     st20_tx_handle hbrmt = nullptr;
     mtl_handle mtlHandle = nullptr;
@@ -278,6 +289,10 @@ struct TxSession : TxBackend::Session {
         if (framed != nullptr) {
             st20_tx_free(framed);
             framed = nullptr;
+        }
+        if (jxsTx != nullptr) {
+            st22_tx_free(jxsTx);
+            jxsTx = nullptr;
         }
     }
 
@@ -328,6 +343,9 @@ struct TxSession : TxBackend::Session {
             }
             thread = std::thread([this] { videoLoop(); });
             return true;
+        }
+        if (flow.jxs) {
+            return openJxs(mtl, txPort, error);
         }
         if (flow.anc) {
             return openAnc(mtl, txPort, error);
@@ -612,6 +630,126 @@ struct TxSession : TxBackend::Session {
         }
         thread = std::thread([this] { framedLoop(); });
         return true;
+    }
+
+    // --- ST 2110-22 (JPEG XS) ---
+    static int onJxsNext(void* priv, uint16_t* next, struct st22_tx_frame_meta* meta) {
+        auto* self = static_cast<TxSession*>(priv);
+        const uint16_t i = self->framedNext.load();
+        if (self->slots[i].state.load() != 1) {
+            return -EBUSY;
+        }
+        self->slots[i].state = 2;
+        *next = i;
+        meta->codestream_size = self->jxsBytes[i];
+        meta->second_field = self->slots[i].secondField;
+        self->framedNext = static_cast<uint16_t>((i + 1) % kFramedBuffers);
+        return 0;
+    }
+
+    static int onJxsDone(void* priv, uint16_t idx, struct st22_tx_frame_meta*) {
+        auto* self = static_cast<TxSession*>(priv);
+        self->slots[idx].state = 0;
+        self->framedCv.notify_all();
+        return 0;
+    }
+
+    bool openJxs(mtl_handle mtl, const std::string& txPort, std::string& error) {
+#ifndef ST2110_WITH_SVT_JPEGXS
+        (void)mtl;
+        (void)txPort;
+        error =
+            "Dieses Programm wurde ohne SVT-JPEG-XS gebaut (scripts/install-svt-jpegxs.sh, dann neu bauen).";
+        return false;
+#else
+        const auto& j = *flow.jxs;
+        const auto& f = j.format;
+        JxsEncoderConfig cfg;
+        cfg.width = f.width;
+        cfg.height = f.interlaced ? f.height / 2 : f.height;
+        cfg.depth = f.pixel.depth;
+        cfg.bppNumerator = j.bppNumerator;
+        cfg.bppDenominator = j.bppDenominator;
+        frameRateFraction(f.rate, cfg.fpsNumerator, cfg.fpsDenominator);
+        jxsEncoder = JxsEncoder::create(cfg, error);
+        if (!jxsEncoder) {
+            return false;
+        }
+        planar = std::make_unique<PlanarPatternGenerator>(f.width, f.height, f.interlaced, f.pixel.depth);
+
+        struct st22_tx_ops ops {};
+        ops.name = flow.label.c_str();
+        ops.priv = this;
+        ops.num_port = 1;
+        std::snprintf(ops.port[0], MTL_PORT_MAX_LEN, "%s", txPort.c_str());
+        if (!toIpv4(flow.primary().ip, ops.dip_addr[0])) {
+            error = "Ungültige Zieladresse: " + flow.primary().ip;
+            return false;
+        }
+        ops.udp_port[0] = flow.primary().udpPort;
+        ops.pacing = ST21_PACING_NARROW;
+        ops.type = ST22_TYPE_FRAME_LEVEL;
+        ops.pack_type = ST22_PACK_CODESTREAM;
+        ops.width = f.width;
+        ops.height = f.height;
+        ops.fps = toMtlFps(f.rate);
+        ops.interlaced = f.interlaced;
+        ops.fmt = ST20_FMT_YUV_422_10BIT; // Platzhalter: bei Codestream-Paketierung ohne Bedeutung
+        ops.payload_type = j.payloadType;
+        ops.flags = ST22_TX_FLAG_DISABLE_BOXES;
+        ops.framebuff_cnt = kFramedBuffers;
+        ops.framebuff_max_size = jxsEncoder->maxCodestreamBytes();
+        ops.get_next_frame = &TxSession::onJxsNext;
+        ops.notify_frame_done = &TxSession::onJxsDone;
+        jxsTx = st22_tx_create(mtl, &ops);
+        if (jxsTx == nullptr) {
+            error = "st22_tx_create fehlgeschlagen (Auflösung, Adresse, Sendeport, keine freie Sende-Queue; "
+                    "Details im MTL-Log).";
+            return false;
+        }
+        thread = std::thread([this] { jxsLoop(); });
+        return true;
+#endif
+    }
+
+    void jxsLoop() {
+#ifdef ST2110_WITH_SVT_JPEGXS
+        const auto& format = flow.jxs->format;
+        const double rate = 1e9 / framePeriodNs(format.rate);
+        std::vector<uint16_t> y(planar->lumaSamples());
+        std::vector<uint16_t> cb(planar->chromaSamples());
+        std::vector<uint16_t> cr(planar->chromaSamples());
+        uint64_t index = 0;
+        uint16_t producer = 0;
+        std::string error;
+        while (!stopping) {
+            {
+                std::unique_lock lock(framedMutex);
+                framedCv.wait_for(lock, std::chrono::milliseconds(20),
+                                  [&] { return stopping.load() || slots[producer].state.load() == 0; });
+            }
+            if (stopping) {
+                break;
+            }
+            if (slots[producer].state.load() != 0) {
+                continue;
+            }
+            const bool secondField = format.interlaced && (index % 2 == 1);
+            planar->render(y.data(), cb.data(), cr.data(), static_cast<double>(index) / rate, secondField);
+            auto* out = static_cast<uint8_t*>(st22_tx_get_fb_addr(jxsTx, producer));
+            size_t size = 0;
+            if (out == nullptr || !jxsEncoder->encode(y.data(), cb.data(), cr.data(), out,
+                                                      jxsEncoder->maxCodestreamBytes(), size, error)) {
+                std::fprintf(stderr, "JPEG-XS-Testsender %s: %s\n", flow.label.c_str(), error.c_str());
+                break;
+            }
+            jxsBytes[producer] = size;
+            slots[producer].secondField = secondField;
+            slots[producer].state = 1;
+            producer = static_cast<uint16_t>((producer + 1) % kFramedBuffers);
+            ++index;
+        }
+#endif
     }
 
     void framedLoop() {

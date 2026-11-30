@@ -66,4 +66,47 @@ std::string frameRateNames() {
     return names;
 }
 
+void frameRateFraction(FrameRate rate, uint32_t& numerator, uint32_t& denominator) {
+    denominator = 1;
+    switch (rate) {
+    case FrameRate::P23_98:
+        numerator = 24000;
+        denominator = 1001;
+        break;
+    case FrameRate::P29_97:
+        numerator = 30000;
+        denominator = 1001;
+        break;
+    case FrameRate::P59_94:
+        numerator = 60000;
+        denominator = 1001;
+        break;
+    case FrameRate::P119_88:
+        numerator = 120000;
+        denominator = 1001;
+        break;
+    case FrameRate::P24:
+        numerator = 24;
+        break;
+    case FrameRate::P25:
+        numerator = 25;
+        break;
+    case FrameRate::P30:
+        numerator = 30;
+        break;
+    case FrameRate::P50:
+        numerator = 50;
+        break;
+    case FrameRate::P60:
+        numerator = 60;
+        break;
+    case FrameRate::P100:
+        numerator = 100;
+        break;
+    case FrameRate::P120:
+        numerator = 120;
+        break;
+    }
+}
+
 } // namespace st2110

@@ -155,6 +155,9 @@ Komponenten, Abtastung, Bittiefe, Zerlegung, verlustfrei. MTL hat für ST 2110-2
 es den **MTL-Patch 0004** (`notify_rtp_packet` an `st22_rx_ops`: RTP-Paket mit Ankunftszeit, `ST22_RX_PACKET_HOOK`). Das Urteil heißt „in Ordnung /
 Warnung / Fehler“ und beruht auf beobachteten Fehlern; ein narrow/wide-Urteil nach ST 2110-21 gibt es hier nicht. MTL empfängt nur die
 Codestream-Paketierung (K=0); Pakete der Slice-Paketierung werden gemessen, aber nicht zu Bildern zusammengesetzt. Ungeprüft auf Hardware (ADR 0010).
+**Testsender für JPEG XS:** `--tx-jxs <ip:port[,format=…,depth=8|10|12,bpp=3,pt=112]>` bzw. Art „Testbild JPEG XS“ in der Oberfläche kodiert das
+Testbild mit [SVT-JPEG-XS](https://github.com/OpenVisualCloud/SVT-JPEG-XS) (4:2:2, konstante Bitrate, Codestream-Paketierung) und sendet es über
+`st22_tx`; mit SDP-Export (`jxsv`). Der Encoder ist optional: `scripts/install-svt-jpegxs.sh`, danach cmake neu konfigurieren.
 
 **Weitere Flow-Arten:** `--anc <ip:port[,…]>` überwacht Zusatzdaten nach ST 2110-40 (Tab „Zusatzdaten ST 2110-40“: Zählung je
 DID/SDID mit Namen, Zeilen, RTP-Zeitstempelschritt, Zeitbezug zur PTP-Zeit, Verluste, letztes Bild; über `st40_rx` von
