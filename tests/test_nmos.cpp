@@ -544,3 +544,19 @@ TEST_CASE("Registry-Suche: unvollständige Antworten lösen Nachfragen aus") {
     CHECK(txt.at("api_ver") == "v1.3");
     CHECK(txt.at("pri") == "5");
 }
+
+TEST_CASE("NMOS: Fehlertext nennt den Grund im Feld error") {
+    Fixture f;
+    std::string video;
+    for (const auto& r : f.get(kNode + "receivers")) {
+        if (r["caps"]["media_types"][0] == "video/raw") {
+            video = r["id"];
+            break;
+        }
+    }
+    const auto r = f.patch(kConn + "receivers/" + video + "/staged",
+                           {{"master_enable", true}, {"activation", {{"mode", "activate_immediate"}}}});
+    REQUIRE(r.status == 400);
+    const auto body = json::parse(r.body);
+    CHECK(body["error"].get<std::string>().find("Adresse und Port") != std::string::npos);
+}

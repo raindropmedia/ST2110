@@ -20,10 +20,11 @@ NmosResponse reply(int status, const json& body) {
     return {status, "application/json", body.dump()};
 }
 
+// Der Grund steht auch im Feld "error": Controller zeigen meist nur dieses Feld und den Statuscode.
 NmosResponse error(int status, const std::string& text, const std::string& debug = {}) {
-    return reply(
-        status,
-        json{{"code", status}, {"error", text}, {"debug", debug.empty() ? json(nullptr) : json(debug)}});
+    return reply(status, json{{"code", status},
+                              {"error", debug.empty() ? text : text + ": " + debug},
+                              {"debug", debug.empty() ? json(nullptr) : json(debug)}});
 }
 
 std::vector<std::string> split(const std::string& path) {
