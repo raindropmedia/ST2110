@@ -2,10 +2,13 @@
 
 #include <arpa/inet.h>
 #include <charconv>
+#include <cmath>
+#include <cstdlib>
 #include <fstream>
 #include <functional>
 #include <limits>
 #include <map>
+#include <numeric>
 #include <regex>
 #include <sstream>
 
@@ -204,7 +207,8 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     AncFlow anc;
     HbrmtFlow hbrmt;
     JxsFlow jxs;
-    int jxsDepth = 0; // 0 = Vorgabe des Formats (10 Bit)
+    int jxsDepth = 0;    // 0 = Vorgabe des Formats (10 Bit)
+    double jxsRatio = 0; // > 0: Kompressionsverhältnis 1:N statt bpp
     std::optional<FlowAddress> red;
     std::string source, redSource;
     for (size_t i = 1; i < parts.size(); ++i) {
@@ -233,6 +237,14 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
                                       : media == Media::Anc   ? anc.payloadType
                                       : media == Media::Jxs   ? jxs.payloadType
                                                               : hbrmt.payloadType);
+        } else if (key == "bpp" && media == Media::Jxs && value.rfind("1:", 0) == 0) {
+            // Kompressionsverhältnis 1:N bezogen auf unkomprimiertes 4:2:2 (2 × Bittiefe Bit je Pixel)
+            char* end = nullptr;
+            const double n = std::strtod(value.c_str() + 2, &end);
+            ok = end != nullptr && *end == '\0' && value.size() > 2 && n >= 1.0 && n <= 1000.0;
+            if (ok) {
+                jxsRatio = n;
+            }
         } else if (key == "bpp" && media == Media::Jxs) {
             const auto slash = value.find('/');
             unsigned num = 0;
@@ -339,6 +351,20 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
         jxs.redundant = red;
         if (jxsDepth != 0) {
             jxs.format.pixel.depth = jxsDepth;
+        }
+        if (jxsRatio > 0) {
+            // bpp = 2 × Tiefe / N als gekürzter Bruch (Tausendstel genau)
+            uint64_t num = static_cast<uint64_t>(std::llround(2.0 * jxs.format.pixel.depth * 1000.0));
+            uint64_t den = static_cast<uint64_t>(std::llround(jxsRatio * 1000.0));
+            const uint64_t g = std::gcd(num, den);
+            num /= g;
+            den /= g;
+            if (num > 4'000'000'000ULL || den > 4'000'000'000ULL || num > 24 * den) {
+                error = "bpp: Kompressionsverhältnis außerhalb des Bereichs.";
+                return false;
+            }
+            jxs.bppNumerator = static_cast<uint32_t>(num);
+            jxs.bppDenominator = static_cast<uint32_t>(den);
         }
         flow.jxs = jxs;
         break;

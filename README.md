@@ -162,7 +162,7 @@ es den **MTL-Patch 0004** (`notify_rtp_packet` an `st22_rx_ops`: RTP-Paket mit A
 Warnung / Fehler“ und beruht auf beobachteten Fehlern; ein narrow/wide-Urteil nach ST 2110-21 gibt es hier nicht. MTL empfängt nur die
 Codestream-Paketierung (K=0); Pakete der Slice-Paketierung werden gemessen, aber nicht zu Bildern zusammengesetzt. Ungeprüft auf Hardware (ADR 0010).
 **Vorschau für JPEG XS:** Der Tab „Vorschau“ zeigt auch JPEG-XS-Flows (Codestream wird mit dem Decoder von SVT-JPEG-XS dekodiert, bei kleiner Vorschau gleich in halber oder viertel Auflösung); ohne SVT-JPEG-XS im Programm erscheint ein Hinweis.
-**Testsender für JPEG XS:** `--tx-jxs <ip:port[,format=…,depth=8|10|12,bpp=3,pt=112]>` bzw. Art „Testbild JPEG XS“ in der Oberfläche kodiert das
+**Testsender für JPEG XS:** `--tx-jxs <ip:port[,format=…,depth=8|10|12,bpp=3,pt=112]>` (Kompression als `bpp=3`, `bpp=5/2` oder Verhältnis `bpp=1:8`, bezogen auf unkomprimiertes 4:2:2) bzw. Art „Testbild JPEG XS“ in der Oberfläche kodiert das
 Testbild mit [SVT-JPEG-XS](https://github.com/OpenVisualCloud/SVT-JPEG-XS) (4:2:2, konstante Bitrate, Codestream-Paketierung) und sendet es über
 `st22_tx`; mit SDP-Export (`jxsv`). Der Encoder ist optional: `scripts/install-svt-jpegxs.sh`, danach cmake neu konfigurieren.
 

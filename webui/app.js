@@ -954,10 +954,12 @@
     } else if (kind === 'jxs') {
       const m = /^(\d+)x(\d+)$/.exec(v.resolution);
       const bm = /^(\d+)(?:\/(\d+))?$/.exec(v.bpp);
-      if (!m || !bm) { est.textContent = 'Auflösung als Breite x Höhe und Bitrate als 3 oder 5/2 angeben.'; return; }
-      const bpp = +bm[1] / (bm[2] ? +bm[2] : 1);
+      const rm = /^1:(\d+(?:\.\d+)?)$/.exec(v.bpp);
+      if (!m || (!bm && !rm)) { est.textContent = 'Auflösung als Breite x Höhe, Kompression als 3, 5/2 oder 1:8 angeben.'; return; }
+      const raw = 2 * +v.depth; // unkomprimiert: 4:2:2, Bit je Pixel
+      const bpp = rm ? raw / +rm[1] : +bm[1] / (bm[2] ? +bm[2] : 1);
       const mbit = +m[1] * (v.interlaced ? +m[2] / 2 : +m[2]) * bpp * parseFloat(v.rate) / 1e6;
-      est.textContent = `Codestream ca. ${fmt(mbit, 0)} Mbit/s bei ${fmt(bpp, 2)} Bit je Pixel (auf der Leitung rund 5 % mehr).`;
+      est.textContent = `Codestream ca. ${fmt(mbit, 0)} Mbit/s bei ${fmt(bpp, 2)} Bit je Pixel, Kompression 1:${fmt(raw / bpp, 1)} (auf der Leitung rund 5 % mehr).`;
     } else if (kind === 'anc') {
       est.textContent = 'Vier ANC-Pakete je Bild (Payload-ID, Zeitcode, AFD, CEA-708) mit Platzhalter-Nutzdaten; sehr geringe Last.';
     } else if (kind === 'hbrmt') {
@@ -1352,7 +1354,7 @@
         const running = f.state === 'sending' || f.state === 'starting';
         const rate = f.kind === 'video'
           ? fmt(txVideoGbit(f.video.width, f.video.height, parseFloat(f.video.rate), f.video.interlaced, f.video.sampling, f.video.depth) * 1000, 0) + ' Mbit/s'
-          : f.kind === 'jxs' ? fmt(f.jxs.width * (f.jxs.interlaced ? f.jxs.height / 2 : f.jxs.height) * f.jxs.bppNumerator / f.jxs.bppDenominator * parseFloat(f.jxs.rate) / 1e6, 0) + ' Mbit/s'
+          : f.kind === 'jxs' ? `1:${fmt(2 * f.jxs.depth * f.jxs.bppDenominator / f.jxs.bppNumerator, 1)} · ` + fmt(f.jxs.width * (f.jxs.interlaced ? f.jxs.height / 2 : f.jxs.height) * f.jxs.bppNumerator / f.jxs.bppDenominator * parseFloat(f.jxs.rate) / 1e6, 0) + ' Mbit/s'
           : f.kind === 'anc' ? '< 1 Mbit/s'
           : f.kind === 'hbrmt' ? '270 Mbit/s'
           : fmt(f.audio.sampleRate * f.audio.channels * f.audio.bitDepth / 1e6, 2) + ' Mbit/s';

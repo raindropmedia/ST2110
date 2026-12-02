@@ -398,3 +398,21 @@ TEST_CASE("Testsender: JPEG XS anlegen, prüfen, SDP, JSON") {
     FlowConfig badDepth;
     CHECK_FALSE(parseFlowSpec(Media::Jxs, "239.211.4.4:20000,depth=16", badDepth, error));
 }
+
+TEST_CASE("Testsender: JPEG XS Kompressionsverhältnis 1:N als bpp") {
+    FlowConfig f;
+    std::string error;
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,bpp=1:8,depth=10", f, error));
+    CHECK(f.jxs->bppNumerator == 5); // 20 / 8 = 5/2
+    CHECK(f.jxs->bppDenominator == 2);
+    // Reihenfolge der Schlüssel spielt keine Rolle
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,depth=12,bpp=1:4", f, error));
+    CHECK(f.jxs->bppNumerator == 6); // 24 / 4
+    CHECK(f.jxs->bppDenominator == 1);
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,bpp=1:6.5", f, error));
+    CHECK(static_cast<double>(f.jxs->bppNumerator) / f.jxs->bppDenominator == doctest::Approx(20.0 / 6.5));
+    CHECK_FALSE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,bpp=1:0.5", f, error));
+    CHECK_FALSE(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,bpp=1:abc", f, error));
+    // zu schwache Kompression (1:1 ergäbe 20 Bit je Pixel: erlaubt bis 24)
+    CHECK(parseFlowSpec(Media::Jxs, "239.211.4.1:20000,bpp=1:1", f, error));
+}
