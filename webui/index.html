@@ -168,6 +168,17 @@
               </select>
             </label>
             <label data-kind="video anc jxs" class="check"><span>Zeilensprung (Rate = Halbbilder/s)</span><input name="interlaced" type="checkbox"></label>
+            <div class="field pattern-field" data-kind="video jxs">
+              <span id="txPatternLabel">Testbild</span>
+              <input type="hidden" name="pattern" value="bars75">
+              <div class="pattern-menu" id="txPattern">
+                <button type="button" class="pattern-btn" id="txPatternBtn" aria-haspopup="listbox" aria-expanded="false" aria-labelledby="txPatternLabel txPatternBtn"></button>
+                <div class="pattern-pop" id="txPatternPop" hidden>
+                  <ul class="pattern-list" id="txPatternList" role="listbox" aria-labelledby="txPatternLabel"></ul>
+                  <div class="pattern-tip" id="txPatternTip" aria-live="polite"></div>
+                </div>
+              </div>
+            </div>
             <label data-kind="video">Abtastung
               <select name="sampling"><option value="YCbCr-4:2:2" selected>YCbCr 4:2:2</option><option value="YCbCr-4:2:0">YCbCr 4:2:0 (nur progressiv)</option><option value="YCbCr-4:4:4">YCbCr 4:4:4</option><option value="RGB">RGB</option></select>
             </label>

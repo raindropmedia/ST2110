@@ -3,6 +3,7 @@
 #include "core/AudioFormat.h"
 #include "core/FrameRate.h"
 #include "core/Sdp.h"
+#include "core/TestPattern.h"
 
 #include <cstdint>
 #include <optional>
@@ -36,6 +37,8 @@ struct VideoFlow {
     // Nur Testsender: Vorlauf des ersten Pakets in Paketzeiten vor TR_OFFSET (MTL start_vrx), 0 = MTL wählt
     // selbst (bei Ratenbegrenzung narrow − 4). Schlüssel start-vrx.
     uint16_t startVrx = 0;
+    // Nur Testsender: Testbild (Schlüssel pattern, siehe TestPattern.h).
+    TestPattern pattern = TestPattern::Bars75;
 };
 
 struct AudioFlow {
@@ -74,6 +77,8 @@ struct JxsFlow {
     uint32_t bppNumerator = 3;
     uint32_t bppDenominator = 1;
     uint8_t packetization = 0;
+    // Nur Testsender: Testbild (Schlüssel pattern).
+    TestPattern pattern = TestPattern::Bars75;
 };
 
 enum class Media { Video, Audio, Anc, Hbrmt, Jxs };

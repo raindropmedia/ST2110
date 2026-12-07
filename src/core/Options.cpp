@@ -231,6 +231,13 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             flow.label = value;
         } else if (key == "start-vrx" && media == Media::Video) {
             ok = parseUnsigned(value, video.startVrx);
+        } else if (key == "pattern" && (media == Media::Video || media == Media::Jxs)) {
+            const auto pattern = parseTestPattern(value);
+            ok = pattern.has_value();
+            if (ok) {
+                video.pattern = *pattern;
+                jxs.pattern = *pattern;
+            }
         } else if (key == "pt") {
             ok = parseUnsigned(value, media == Media::Video   ? video.payloadType
                                       : media == Media::Audio ? audio.payloadType
@@ -316,6 +323,8 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
                              : " (z. B. L24/48000/2)";
             } else if (key == "ptime") {
                 error += " (0.125, 0.25, 0.333, 1 oder 4)";
+            } else if (key == "pattern") {
+                error += " (" + testPatternKeys() + ")";
             }
             error += ".";
             return false;
@@ -1076,12 +1085,14 @@ std::string usageText(const std::string& programName) {
         << "                              Schlüssel: format=1920x1080p50 (Bildrate), pt=100, name\n"
         << "  --tx-jxs <ip:port[,…]>      Testbild als JPEG XS (ST 2110-22, SVT-JPEG-XS-Encoder); Schlüssel: "
            "format, bpp (z. B. 3 oder 5/2),\n"
-        << "                              depth (8, 10, 12), pt=112, name\n"
+        << "                              depth (8, 10, 12), pattern (wie bei --tx-video), pt=112, name\n"
         << "  --tx-hbrmt <ip:port[,…]>    Test-SDI nach ST 2022-6 (SD 625, 25 Hz; Platzhalterdaten); "
            "Schlüssel: pt=98, name\n"
-        << "  --tx-video <ip:port[,…]>    Testbild (Farbbalken, laufendes Quadrat, Sekunden-Blitz);\n"
+        << "  --tx-video <ip:port[,…]>    Testbild (Vorgabe: Farbbalken, laufendes Quadrat, "
+           "Sekunden-Blitz);\n"
         << "                              Schlüssel: format, pt, name, start-vrx (Vorlauf in Paketen, 0 = "
-           "automatisch)\n"
+           "automatisch),\n"
+        << "                              pattern=" << testPatternKeys() << "\n"
         << "  --tx-audio <ip:port[,…]>    Testton (1 kHz links mit EBU-Kennung, 2 kHz rechts, −18 dBFS);\n"
         << "                              Schlüssel: format, ptime, pt, name\n"
         << "\n"

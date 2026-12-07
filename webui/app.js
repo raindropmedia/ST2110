@@ -874,6 +874,8 @@
       spec.push(`format=L${f.audio.bitDepth}/${f.audio.sampleRate}/${f.audio.channels}`, `ptime=${f.audio.ptime}`);
     }
     if (f.kind === 'video' && f.video.startVrx) spec.push(`start-vrx=${f.video.startVrx}`);
+    const pattern = f.kind === 'video' ? f.video.pattern : f.kind === 'jxs' ? f.jxs.pattern : '';
+    if (pattern && pattern !== 'bars75') spec.push(`pattern=${pattern}`);
     spec.push(`pt=${f.payloadType}`);
     if (f.label) spec.push('name=' + f.label.replace(/,/g, ' '));
     return spec.join(',');
@@ -890,6 +892,103 @@
     return width * (interlaced ? height / 2 : height) * bitsPerPixel(sampling, +depth) * rate / 1e9;
   }
 
+  // Auswahl des Testbilds: eigenes Menü, weil ein Hinweis (title) an <option> nicht in allen Browsern erscheint.
+  // Beim Überfahren oder Anwählen mit den Pfeiltasten zeigt das Menü den Anwendungsfall des Eintrags.
+  const txPatterns = { list: [], active: -1 };
+
+  function txPatternInfo(key) { return txPatterns.list.find(p => p.key === key); }
+
+  function txPatternSub(f) {
+    const key = f.kind === 'video' ? f.video.pattern : f.kind === 'jxs' ? f.jxs.pattern : '';
+    const info = key && key !== 'bars75' ? txPatternInfo(key) : null;
+    return info ? `<span class="sub">${esc(info.name)}</span>` : '';
+  }
+
+  function setTxPattern(key) {
+    const input = $('txForm').elements.pattern;
+    const info = txPatternInfo(key) || txPatterns.list[0];
+    input.value = info ? info.key : 'bars75';
+    $('txPatternBtn').textContent = info ? info.name : 'Farbbalken 75 % mit Quadrat und Blitz';
+    $('txPatternList').querySelectorAll('li').forEach(li => li.setAttribute('aria-selected', String(li.dataset.key === input.value)));
+  }
+
+  function highlightTxPattern(index) {
+    const items = $('txPatternList').querySelectorAll('li');
+    if (!items.length) return;
+    txPatterns.active = Math.max(0, Math.min(items.length - 1, index));
+    items.forEach((li, i) => li.classList.toggle('active', i === txPatterns.active));
+    const info = txPatterns.list[txPatterns.active];
+    items[txPatterns.active].scrollIntoView({ block: 'nearest' });
+    $('txPatternBtn').setAttribute('aria-activedescendant', items[txPatterns.active].id);
+    const tip = $('txPatternTip');
+    tip.replaceChildren();
+    const title = document.createElement('b');
+    title.textContent = info.name;
+    tip.append(title, info.usage);
+  }
+
+  function openTxPattern(open) {
+    const pop = $('txPatternPop');
+    pop.hidden = !open;
+    $('txPatternBtn').setAttribute('aria-expanded', String(open));
+    if (!open) return;
+    pop.classList.remove('right');
+    if (pop.getBoundingClientRect().right > window.innerWidth - 8) pop.classList.add('right');
+    const selected = txPatterns.list.findIndex(p => p.key === $('txForm').elements.pattern.value);
+    highlightTxPattern(selected < 0 ? 0 : selected);
+  }
+
+  function chooseTxPattern(index) {
+    const info = txPatterns.list[index];
+    if (!info) return;
+    setTxPattern(info.key);
+    openTxPattern(false);
+    $('txPatternBtn').focus();
+    updateTxForm();
+  }
+
+  function buildTxPatterns(list) {
+    if (!Array.isArray(list) || !list.length || JSON.stringify(list) === JSON.stringify(txPatterns.list)) return;
+    const current = $('txForm').elements.pattern.value;
+    txPatterns.list = list;
+    const ul = $('txPatternList');
+    ul.replaceChildren(...list.map((p, i) => {
+      const li = document.createElement('li');
+      li.id = `txPattern-${p.key}`;
+      li.setAttribute('role', 'option');
+      li.dataset.key = p.key;
+      li.textContent = p.name;
+      li.addEventListener('mouseenter', () => highlightTxPattern(i));
+      li.addEventListener('mousedown', (e) => e.preventDefault()); // Fokus bleibt auf dem Knopf
+      li.addEventListener('click', () => chooseTxPattern(i));
+      return li;
+    }));
+    setTxPattern(current);
+  }
+
+  $('txPatternBtn').addEventListener('click', () => openTxPattern($('txPatternPop').hidden));
+  $('txPatternBtn').addEventListener('keydown', (e) => {
+    const open = !$('txPatternPop').hidden;
+    switch (e.key) {
+      case 'ArrowDown': case 'ArrowUp':
+        e.preventDefault();
+        if (!open) openTxPattern(true);
+        else highlightTxPattern(txPatterns.active + (e.key === 'ArrowDown' ? 1 : -1));
+        break;
+      case 'Home': if (open) { e.preventDefault(); highlightTxPattern(0); } break;
+      case 'End': if (open) { e.preventDefault(); highlightTxPattern(txPatterns.list.length - 1); } break;
+      case 'Enter': case ' ':
+        if (open) { e.preventDefault(); chooseTxPattern(txPatterns.active); }
+        break;
+      case 'Escape': if (open) { e.preventDefault(); openTxPattern(false); } break;
+      case 'Tab': if (open) openTxPattern(false); break;
+    }
+  });
+  document.addEventListener('click', (e) => {
+    if (!$('txPattern').contains(e.target)) openTxPattern(false);
+  });
+  setTxPattern('bars75');
+
   function txFormValues() {
     const f = $('txForm').elements;
     const kind = f.kind.value;
@@ -899,6 +998,7 @@
       out.rate = f.rate.value;
       out.interlaced = f.interlaced.checked;
       out.startVrx = f.startVrx.value;
+      out.pattern = f.pattern.value;
       out.sampling = f.sampling.value;
       out.depth = f.depth.value;
       out.packing = f.packing.value;
@@ -908,6 +1008,7 @@
       out.interlaced = f.interlaced.checked;
       out.depth = f.jxsDepth.value;
       out.bpp = f.bpp.value.trim();
+      out.pattern = f.pattern.value;
     } else if (kind === 'anc') {
       out.rate = f.rate.value;
       out.interlaced = f.interlaced.checked;
@@ -926,8 +1027,10 @@
     if (v.kind === 'video') {
       spec.push(`format=${v.resolution}${v.interlaced ? 'i' : 'p'}${v.rate}`, `sampling=${v.sampling}`, `depth=${v.depth}`, `packing=${v.packing}`);
       if (+v.startVrx > 0) spec.push(`start-vrx=${+v.startVrx}`);
+      if (v.pattern && v.pattern !== 'bars75') spec.push(`pattern=${v.pattern}`);
     } else if (v.kind === 'jxs') {
       spec.push(`format=${v.resolution}${v.interlaced ? 'i' : 'p'}${v.rate}`, `depth=${v.depth}`, `bpp=${v.bpp}`);
+      if (v.pattern && v.pattern !== 'bars75') spec.push(`pattern=${v.pattern}`);
     } else if (v.kind === 'anc') {
       spec.push(`format=1920x1080${v.interlaced ? 'i' : 'p'}${v.rate}`);
     } else if (v.kind === 'audio') spec.push(`format=L${v.bitDepth}/${v.sampleRate}/${v.channels}`, `ptime=${v.ptime}`);
@@ -998,6 +1101,7 @@
     f.address.value = nextTxAddress(f.kind.value);
     f.name.value = '';
     f.pt.value = { video: 96, audio: 97, anc: 100, hbrmt: 98, jxs: 112 }[f.kind.value] || 96;
+    setTxPattern('bars75');
     $('txFormTitle').textContent = 'Testsender anlegen';
     $('txSubmit').textContent = 'Anlegen und senden';
     $('txSave').hidden = false;
@@ -1020,6 +1124,7 @@
       e.rate.value = f.video.rate;
       e.interlaced.checked = f.video.interlaced;
       e.startVrx.value = f.video.startVrx || 0;
+      setTxPattern(f.video.pattern);
       e.sampling.value = f.video.sampling;
       e.depth.value = String(f.video.depth);
       e.packing.value = f.video.packing;
@@ -1028,6 +1133,7 @@
       e.rate.value = f.jxs.rate;
       e.interlaced.checked = f.jxs.interlaced;
       e.jxsDepth.value = String(f.jxs.depth);
+      setTxPattern(f.jxs.pattern);
       e.bpp.value = f.jxs.bppDenominator === 1 ? String(f.jxs.bppNumerator) : `${f.jxs.bppNumerator}/${f.jxs.bppDenominator}`;
     } else if (f.kind === 'anc') {
       e.rate.value = f.anc.rate;
@@ -1347,6 +1453,7 @@
     $('txUnavailable').hidden = d.available !== false ? true : false;
     $('txFormCard').hidden = d.available === false;
     if (d.available === false) { $('txTable').innerHTML = ''; $('txInfo').textContent = ''; return; }
+    buildTxPatterns(d.patterns);
     $('txInfo').textContent = `Port ${d.port}${d.localIp ? ' · ' + d.localIp : ''} · ${d.flows.length} von höchstens ${d.maxFlows}`;
     $('txTable').innerHTML = `<tr><th>Zustand</th><th>Name</th><th>Art</th><th>Format</th><th>Ziel</th><th>PT</th><th>Nutzdaten</th><th></th></tr>` +
       (d.flows.length ? d.flows.map(f => {
@@ -1359,7 +1466,7 @@
           : f.kind === 'hbrmt' ? '270 Mbit/s'
           : fmt(f.audio.sampleRate * f.audio.channels * f.audio.bitDepth / 1e6, 2) + ' Mbit/s';
         return `<tr><td><span class="txstate ${f.state}">${txStateLabel[f.state] || f.state}</span>${f.state === 'starting' ? '<span class="sub">wartet ggf. auf PTP</span>' : ''}</td>
-          <td>${esc(f.label)}</td><td><span class="tag ${f.kind}">${kindLabel[f.kind]}</span></td><td class="mono">${esc(f.format)}</td>
+          <td>${esc(f.label)}</td><td><span class="tag ${f.kind}">${kindLabel[f.kind]}</span></td><td class="mono">${esc(f.format)}${txPatternSub(f)}</td>
           <td class="mono">${esc(f.ip)}:${f.udpPort}</td><td class="num">${f.payloadType}</td><td class="num">${rate}</td>
           <td class="actions">
             ${running ? `<button class="btn small" data-tx="stop" data-id="${esc(f.id)}" ${f.state === 'stopping' ? 'disabled' : ''}>Stoppen</button>`
