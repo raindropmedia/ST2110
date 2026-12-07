@@ -99,6 +99,7 @@ class NmosApi {
     NmosResponse patchReceiver(const Slot& slot, const nlohmann::json& body);
     bool receiverIsActive(const Slot& slot, RxState** state);
 
+    std::vector<TxEntryInfo> senderList() const;
     std::optional<TxEntryInfo> findSender(const std::string& uuid) const;
     const Slot* findSlot(const std::string& uuid) const;
     std::string senderUuid(const std::string& txId) const;

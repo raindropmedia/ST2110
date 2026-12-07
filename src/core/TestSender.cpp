@@ -106,6 +106,16 @@ bool TestSender::validate(const FlowConfig& flow, const std::string& ignoreId, s
         }
     }
     for (const auto& e : entries_) {
+        if (flow.ndi) { // NDI: der Sendername muss eindeutig sein
+            if (e->id != ignoreId && e->flow.ndi && e->flow.ndi->source == flow.ndi->source) {
+                errors.push_back("Der NDI-Sender „" + flow.ndi->source + "“ existiert schon (" + e->id +
+                                 ").");
+            }
+            continue;
+        }
+        if (e->flow.ndi) {
+            continue;
+        }
         if (e->id != ignoreId && e->flow.primary().ip == flow.primary().ip &&
             e->flow.primary().udpPort == flow.primary().udpPort) {
             errors.push_back("Das Ziel " + flow.primary().ip + ":" + std::to_string(flow.primary().udpPort) +
@@ -137,6 +147,7 @@ bool TestSender::add(FlowConfig flow, bool startNow, std::string& id, std::strin
                                      : flow.audio ? "Testton "
                                      : flow.anc   ? "Testdaten "
                                      : flow.jxs   ? "Test-JPEG-XS "
+                                     : flow.ndi   ? "Test-NDI "
                                                   : "Test-SDI ") +
                          entry->id;
         }
@@ -295,6 +306,10 @@ std::string TestSender::sdp(const std::string& id, std::string& error) const {
         error = "Testsender " + id + " nicht gefunden.";
         return {};
     }
+    if (entry->flow.ndi) {
+        error = "NDI-Sender haben keine SDP (die Quelle ist über den NDI-Namen auffindbar).";
+        return {};
+    }
     return flowToSdp(entry->flow, localIp_);
 }
 
@@ -343,6 +358,15 @@ nlohmann::json TestSender::toJson() const {
                                {"bppNumerator", f.jxs->bppNumerator},
                                {"bppDenominator", f.jxs->bppDenominator},
                                {"packetization", f.jxs->packetization}};
+        } else if (f.ndi) {
+            const auto& v = f.ndi->format;
+            item["ndi"] = json{{"source", f.ndi->source},
+                               {"width", v.width},
+                               {"height", v.height},
+                               {"rate", frameRateName(v.rate)},
+                               {"audioChannels", f.ndi->audioChannels},
+                               {"audioSampleRate", f.ndi->audioSampleRate},
+                               {"wallClockTimecode", f.ndi->wallClockTimecode}};
         } else if (f.hbrmt) {
             item["hbrmt"] = json{{"frame", "SD 625, 25 Hz, 4:2:2 10 Bit"}, {"datagramsPerFrame", 982}};
         } else {

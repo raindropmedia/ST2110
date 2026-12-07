@@ -34,7 +34,7 @@
   // ANC und ST 2022-6 kennen kein narrow/wide: ok, Warnung, Fehler (JSON: ok/warn/failed bzw. narrow/wide/failed im Flow-Überblick)
   const plainVerdict = { ok: 'in Ordnung', warn: 'Warnung', failed: 'Fehler', narrow: 'in Ordnung', wide: 'Warnung' };
   const plainClass = { ok: 'narrow', warn: 'wide', failed: 'failed', narrow: 'narrow', wide: 'wide' };
-  const isPlainKind = (k) => k === 'anc' || k === 'hbrmt' || k === 'jxs';
+  const isPlainKind = (k) => k === 'anc' || k === 'hbrmt' || k === 'jxs' || k === 'ndi';
   const ptpLabel = { locked: 'eingerastet', syncing: 'nicht eingerastet', nosync: 'kein Sync' };
   const us = (ns) => (ns === null || ns === undefined) ? null : ns / 1000;
 
@@ -162,6 +162,7 @@
       snap.anc = f && f.anc ? f.anc : null;
       snap.hbrmt = f && f.hbrmt ? f.hbrmt : null;
       snap.jxs = f && f.jxs ? f.jxs : null;
+      snap.ndi = f && f.ndi ? f.ndi : null;
       snap.counters = { video: f && f.kind === 'video' ? f.counters : null, audio: f && f.kind === 'audio' ? f.counters : null };
       updateRates(snap);
       state.snap = snap;
@@ -235,6 +236,7 @@
       case 'anc': renderAnc(s); break;
       case 'hbrmt': renderHbrmt(s); break;
       case 'jxs': renderJxs(s); break;
+      case 'ndi': renderNdi(s); break;
       case 'system10': renderSystem10(s); break;
       case 'preview': renderPreviewCards(s); break;
       case 'video': renderVideo(s); break;
@@ -255,6 +257,7 @@
     if (s.audio) parts.push(s.audio.format);
     if (s.anc) parts.push('Zusatzdaten ' + s.anc.format);
     if (s.jxs) parts.push('JPEG XS ' + s.jxs.flowFormat);
+    if (s.ndi && !(s.flow && s.flow.label.includes(s.ndi.source))) parts.push('NDI ' + s.ndi.source);
     if (s.hbrmt && s.hbrmt.header) parts.push('ST 2022-6 ' + s.hbrmt.header.frameName);
     parts.push(`Laufzeit ${fmtDuration(s.uptimeSec)}`);
     $('subtitle').textContent = parts.join(' · ');
@@ -275,6 +278,7 @@
     }
     if (s.anc) chips.push(chip(s.anc.verdict ? plainClass[s.anc.verdict] : '', 'Zusatzdaten', s.anc.verdict ? plainVerdict[s.anc.verdict] : '–'));
     if (s.jxs) chips.push(chip(s.jxs.verdict ? plainClass[s.jxs.verdict] : '', 'JPEG XS', s.jxs.verdict ? plainVerdict[s.jxs.verdict] : '–'));
+    if (s.ndi) chips.push(chip(s.ndi.verdict ? plainClass[s.ndi.verdict] : '', 'NDI', s.ndi.verdict ? plainVerdict[s.ndi.verdict] : '–'));
     if (s.hbrmt) chips.push(chip(s.hbrmt.verdict ? plainClass[s.hbrmt.verdict] : '', 'ST 2022-6', s.hbrmt.verdict ? plainVerdict[s.hbrmt.verdict] : '–'));
     if (s.ptpEnabled || s.demo) {
       const off = s.ptp.lastDeltaNs;
@@ -731,7 +735,7 @@
   }
 
   // ---------- Flows ----------
-  const kindLabel = { video: 'Video', audio: 'Ton', anc: 'Zusatzdaten', hbrmt: 'ST 2022-6', jxs: 'JPEG XS', ptp: 'PTP', sap: 'SAP', rtp: 'RTP', udp: 'UDP' };
+  const kindLabel = { video: 'Video', audio: 'Ton', anc: 'Zusatzdaten', hbrmt: 'ST 2022-6', jxs: 'JPEG XS', ndi: 'NDI', ptp: 'PTP', sap: 'SAP', rtp: 'RTP', udp: 'UDP' };
   const order = { failed: 3, wide: 2, narrow: 1 };
 
   function worstVerdict(f) {
@@ -760,15 +764,15 @@
     const kind = s.flow ? s.flow.kind : null;
     const allowed = {
       flows: true, txgen: true, system: true, ptp: true, events: true,
-      system10: !!kind, overview: kind === 'video' || kind === 'audio', counters: kind === 'video' || kind === 'audio',
-      redundancy: kind === 'video' || kind === 'audio', preview: kind === 'video' || kind === 'audio' || kind === 'jxs',
-      video: kind === 'video', profile: kind === 'video', audio: kind === 'audio', anc: kind === 'anc', hbrmt: kind === 'hbrmt', jxs: kind === 'jxs',
+      system10: !!kind && kind !== 'ndi', overview: kind === 'video' || kind === 'audio', counters: kind === 'video' || kind === 'audio',
+      redundancy: kind === 'video' || kind === 'audio', preview: kind === 'video' || kind === 'audio' || kind === 'jxs' || kind === 'ndi',
+      video: kind === 'video', profile: kind === 'video', audio: kind === 'audio', anc: kind === 'anc', hbrmt: kind === 'hbrmt', jxs: kind === 'jxs', ndi: kind === 'ndi',
     };
     document.querySelectorAll('#tabs button[data-tab]').forEach(b => {
       b.disabled = !allowed[b.dataset.tab];
       b.title = b.disabled ? (kind ? 'passt nicht zum gewählten Flow' : 'kein Flow gewählt') : '';
     });
-    if (!allowed[state.tab]) showTab(kind === 'anc' ? 'anc' : kind === 'hbrmt' ? 'hbrmt' : kind === 'jxs' ? 'jxs' : kind ? 'overview' : 'flows');
+    if (!allowed[state.tab]) showTab(kind === 'anc' ? 'anc' : kind === 'hbrmt' ? 'hbrmt' : kind === 'jxs' ? 'jxs' : kind === 'ndi' ? 'ndi' : kind ? 'overview' : 'flows');
   }
 
   async function pollFlows() {
@@ -780,7 +784,7 @@
     } catch (_) { /* Abfrage des Snapshots meldet Verbindungsfehler */ }
   }
 
-  function addrText(a) { return a ? `${a.ip}:${a.udpPort}` : '–'; }
+  function addrText(a) { return a && a.ip ? `${a.ip}:${a.udpPort}` : '–'; }
 
   // Hinweise zur Erkennung: gleiche Pixelgruppe bei mehreren Formaten, Packmodus
   function discoveredPixelNote(f) {
@@ -809,7 +813,7 @@
           <td><span class="dot ${esc(w || '')}"></span></td><td>${esc(f.label)}</td>
           <td><span class="tag ${f.kind}">${kindLabel[f.kind]}</span></td><td class="mono">${esc(f.format)}</td>
           <td class="mono">${esc(addrText(f.flows.P))}${f.flows.P.sourceIp ? `<span class="sub">Quelle ${esc(f.flows.P.sourceIp)}</span>` : ''}</td>
-          <td class="mono">${esc(addrText(f.flows.R))}</td><td class="num">${f.payloadType}</td>
+          <td class="mono">${esc(addrText(f.flows.R))}</td><td class="num">${f.kind === 'ndi' ? '–' : f.payloadType}</td>
           <td class="num">${rp ? mbit(rp.bps) : '–'}${f.flows.R ? ' / ' + (rr ? mbit(rr.bps) : '–') : ''}</td>
           <td class="num">${rp ? fmt(rp.pps, 0) : '–'}</td><td class="num">${f.lost === null ? '–' : fmt(f.lost, 0)}</td>
           <td>${v('P')}${f.flows.R ? ' / ' + v('R') : ''}</td>
@@ -841,6 +845,16 @@
           <td class="actions">${status}${f.monitored && f.monitored !== state.flowId ? ` <button class="btn small" data-action="select" data-id="${esc(f.monitored)}">Anzeigen</button>` : ''}</td></tr>`;
       }).join('') : `<tr><td colspan="13" class="empty">${st.interface ? 'noch keine Pakete' : 'Erkennung nicht aktiv'}</td></tr>`);
 
+    // NDI-Quellen (SDK-Suche)
+    const nd = d.ndi || {};
+    $('ndiSourcesNote').textContent = nd.note || '';
+    const ns = nd.sources || [];
+    $('ndiSourcesTable').innerHTML = '<tr><th>Quelle</th><th>Adresse</th><th></th></tr>' +
+      (ns.length ? ns.map((x, i) => `<tr><td class="mono">${esc(x.name)}</td><td class="mono">${esc(x.url || '–')}</td><td class="actions">${
+        x.monitored ? `<span class="tag on">überwacht</span> <button class="btn small" data-action="select" data-id="${esc(x.monitored)}">Anzeigen</button>`
+                    : `<button class="btn small" data-action="ndi" data-index="${i}">Überwachen</button>`}</td></tr>`).join('')
+        : `<tr><td colspan="3" class="empty">${nd.available ? 'keine NDI-Quellen gefunden' : 'NDI nicht verfügbar'}</td></tr>`);
+
     // SAP
     const a = d.announced;
     $('announcedTable').innerHTML = `<tr><th>Name</th><th>Quelle</th><th>Medien</th><th>zuletzt</th><th></th></tr>` +
@@ -868,6 +882,12 @@
 
   // Beschreibung wie bei --tx-video / --tx-audio
   function txSpec(f) {
+    if (f.kind === 'ndi') {
+      const n = f.ndi;
+      return [n.source.replace(/,/g, ' '), `format=${n.width}x${n.height}p${n.rate}`, `channels=${n.audioChannels}`,
+              `samplerate=${n.audioSampleRate}`, `timecode=${n.wallClockTimecode ? 'wall' : 'synth'}`,
+              f.label ? 'name=' + f.label.replace(/,/g, ' ') : null].filter(Boolean).join(',');
+    }
     const spec = [`${f.ip}:${f.udpPort}`];
     if (f.kind === 'video') {
       spec.push(`format=${f.video.width}x${f.video.height}${f.video.interlaced ? 'i' : 'p'}${f.video.rate}`,
@@ -909,6 +929,13 @@
       out.sampling = f.sampling.value;
       out.depth = f.depth.value;
       out.packing = f.packing.value;
+    } else if (kind === 'ndi') {
+      out.source = f.ndiName.value.trim().replace(/,/g, ' ');
+      out.resolution = f.resolution.value.trim();
+      out.rate = f.rate.value;
+      out.channels = +f.channels.value;
+      out.sampleRate = +f.sampleRate.value;
+      out.timecode = f.ndiTimecode.value;
     } else if (kind === 'jxs') {
       out.resolution = f.resolution.value.trim();
       out.rate = f.rate.value;
@@ -929,6 +956,11 @@
 
   function txFormSpec() {
     const v = txFormValues();
+    if (v.kind === 'ndi') {
+      const parts = [v.source, `format=${v.resolution}p${v.rate}`, `channels=${v.channels}`, `samplerate=${v.sampleRate}`, `timecode=${v.timecode}`];
+      if (v.name) parts.push('name=' + v.name);
+      return { kind: 'ndi', spec: parts.join(',') };
+    }
     const spec = [v.address];
     if (v.kind === 'video') {
       spec.push(`format=${v.resolution}${v.interlaced ? 'i' : 'p'}${v.rate}`, `sampling=${v.sampling}`, `depth=${v.depth}`, `packing=${v.packing}`);
@@ -947,6 +979,7 @@
     const form = $('txForm');
     const kind = form.elements.kind.value;
     form.querySelectorAll('[data-kind]').forEach(el => { el.hidden = !el.dataset.kind.split(' ').includes(kind); });
+    form.elements.address.required = kind !== 'ndi'; // ausgeblendete Pflichtfelder blockieren das Absenden
     // Hinweis zur Last bzw. Paketgröße
     const v = txFormValues();
     const est = $('txEstimate');
@@ -958,6 +991,8 @@
       if (v.sampling === 'YCbCr-4:2:0' && v.interlaced) { est.className = 'hint warn'; est.textContent = 'YCbCr 4:2:0 gibt es als Testbild nur progressiv.'; return; }
       est.textContent = `Nutzdaten ca. ${fmt(gbit, 2)} Gbit/s (auf der Leitung rund 5 % mehr).`;
       if (gbit * 1.05 > 9.5) { est.className = 'hint warn'; est.textContent += ' Mehr, als ein 10G-Link trägt.'; }
+    } else if (kind === 'ndi') {
+      est.textContent = 'NDI-Testsender: Testbild (UYVY) und Testton (float) über das NDI SDK im Verwaltungsnetz. Full-NDI braucht etwa 100 bis 250 Mbit/s je Strom bei 1080p; der Name erscheint im NDI-Netz mit dem Rechnernamen davor.';
     } else if (kind === 'jxs') {
       const m = /^(\d+)x(\d+)$/.exec(v.resolution);
       const bm = /^(\d+)(?:\/(\d+))?$/.exec(v.bpp);
@@ -983,6 +1018,7 @@
 
   // Standardziel für einen neuen Eintrag: erste freie Adresse in 239.211.0.x (Video) bzw. 239.211.1.x (Ton)
   function nextTxAddress(kind) {
+    if (kind === 'ndi') return '';
     const used = new Set(((state.tx && state.tx.flows) || []).map(f => `${f.ip}:${f.udpPort}`));
     for (let i = 1; i < 250; ++i) {
       const a = { video: `239.211.0.${i}:20000`, audio: `239.211.1.${i}:30000`, anc: `239.211.2.${i}:40000`, hbrmt: `239.211.3.${i}:5004`, jxs: `239.211.4.${i}:20000` }[kind] || `239.211.0.${i}:20000`;
@@ -1019,7 +1055,15 @@
     const e = $('txForm').elements;
     e.kind.value = f.kind;
     e.kind.disabled = true;
-    e.address.value = `${f.ip}:${f.udpPort}`;
+    e.address.value = f.kind === 'ndi' ? '' : `${f.ip}:${f.udpPort}`;
+    if (f.kind === 'ndi') {
+      e.ndiName.value = f.ndi.source;
+      e.resolution.value = `${f.ndi.width}x${f.ndi.height}`;
+      e.rate.value = f.ndi.rate;
+      e.channels.value = f.ndi.audioChannels;
+      e.sampleRate.value = String(f.ndi.audioSampleRate);
+      e.ndiTimecode.value = f.ndi.wallClockTimecode ? 'wall' : 'synth';
+    }
     e.name.value = f.label;
     e.pt.value = f.payloadType;
     if (f.kind === 'video') {
@@ -1202,6 +1246,73 @@
     ]);
   }
 
+  // ---------- NDI ----------
+  function renderNdi(s) {
+    const n = s.ndi;
+    if (!n) {
+      for (const k of ['ndiFps', 'ndiInterval', 'ndiOffset', 'ndiNet', 'ndiHist', 'ndiJitter']) Charts.noData(charts[k], 'kein NDI-Flow');
+      return;
+    }
+    const cls = n.verdict ? plainClass[n.verdict] : '';
+    const f = n.format;
+    const iv = n.interval;
+    const off = n.offset;
+    const sdk = n.sdk;
+    const au = n.audio;
+    const av = n.avOffset;
+    $('ndiTiles').innerHTML = [
+      tile(cls, `NDI · ${n.source}`, n.verdict ? plainVerdict[n.verdict] : '–', [
+        ['Format', f ? `${f.width}×${f.height} ${f.fourcc} ${fmt(f.fps, 2)} Hz` : '–'],
+        ['Bilder', fmt(n.frames, 0)], ['Ursache', n.cause || '–']]),
+      tile(n.stalled ? 'failed' : n.frames ? 'ok' : '', 'Bildrate', fmt(n.rate.fps, 1) + ' Hz', [
+        ['Soll', f ? fmt(f.fps, 2) + ' Hz' : '–'],
+        ['Abstand min / max', iv ? `${fmt(iv.minUs / 1000, 1)} / ${fmt(iv.maxUs / 1000, 1)} ms` : '–'],
+        ['zu spät / gestaut', iv ? `${fmt(iv.late, 0)} / ${fmt(iv.burst, 0)}` : '–']]),
+      tile(sdk && (sdk.videoDropped || sdk.audioDropped) ? 'failed' : sdk ? 'ok' : '', 'Empfänger (SDK)', sdk ? `${fmt(sdk.videoDropped, 0)} verworfen` : '–', [
+        ['Bilder / Tonblöcke verworfen', sdk ? `${fmt(sdk.videoDropped, 0)} / ${fmt(sdk.audioDropped, 0)}` : '–'],
+        ['Warteschlange Bild (max)', sdk ? `${fmt(sdk.videoQueued, 0)} (${fmt(sdk.videoQueuedMax, 0)})` : '–'],
+        ['Verbindungen', sdk ? fmt(sdk.connections, 0) : '–']]),
+      tile(off && off.jitterMaxUs > 20000 ? 'warn' : off ? 'ok' : '', 'Zeit', off ? fmt(off.jitterUs / 1000, 2) + ' ms' : '–', [
+        ['Verzögerung über Minimum (max)', off ? `${fmt(off.jitterMaxUs / 1000, 2)} ms` : '–'],
+        ['Empfang − Sendezeit', off ? `${fmt(off.lastUs / 1000, 2)} ms` : 'kein Sendezeitstempel'],
+        ['Drift', off && off.driftPpm !== null ? `${fmt(off.driftPpm, 1)} ppm` : '–']]),
+      tile(au && au.gaps ? 'warn' : au ? 'ok' : '', 'Ton', au ? `${au.channels} Kanäle` : '–', [
+        ['Abtastrate', au ? fmt(au.sampleRate, 0) + ' Hz' : '–'],
+        ['Lücken', au ? fmt(au.gaps, 0) : '–'],
+        ['Bild/Ton-Versatz', av ? `${fmt(av.lastMs, 1)} ms (${fmt(av.minMs, 1)} … ${fmt(av.maxMs, 1)})` : '–']]),
+    ].join('');
+    const se = n.series;
+    Charts.series(charts.ndiFps, [{ data: se.fps, color: C('--accent'), label: 'Hz', use: 'max' }],
+      { window: state.window, unit: 'Hz', yMin: 0, markers: f ? [{ y: f.fps, label: 'Soll', color: C('--ideal') }] : [] });
+    Charts.series(charts.ndiInterval, [{ data: se.intervalUs, color: C('--path-r'), label: 'µs', use: 'max' }],
+      { window: state.window, unit: 'µs', yMin: 0, markers: n.periodUs ? [{ y: n.periodUs, label: 'Bildperiode', color: C('--ideal') }] : [] });
+    Charts.series(charts.ndiOffset, [{ data: se.offsetUs, color: C('--path-p'), label: 'µs', use: 'max' }], { window: state.window, unit: 'µs' });
+    Charts.series(charts.ndiNet, [{ data: se.rxMbit, color: C('--accent'), label: 'Empfang', use: 'max' },
+                                  { data: se.txMbit, color: C('--path-r'), label: 'Senden', use: 'max' }],
+      { window: state.window, unit: 'Mbit/s', yMin: 0 });
+    Charts.histogram(charts.ndiHist, iv ? iv.histogram : null, { unit: 'µs', logY: state.logY, color: C('--accent') });
+    Charts.histogram(charts.ndiJitter, off ? off.histogram : null, { unit: 'µs', logY: state.logY, color: C('--path-p') });
+    const tcOk = !n.timecodeJumps;
+    checkRows($('ndiChecks'), [
+      { label: 'Bilder kommen im Takt (Abstand höchstens 1,5 Bildperioden)', value: iv ? fmt(iv.late, 0) + ' zu spät' : '–', verdict: iv ? (iv.late ? 'warn' : 'ok') : 'na' },
+      { label: 'Bilder nicht gestaut (Abstand mindestens 0,5 Bildperioden)', value: iv ? fmt(iv.burst, 0) + ' gestaut' : '–', verdict: iv ? (iv.burst ? 'warn' : 'ok') : 'na' },
+      { label: 'Zeitcode zählt gleichmäßig', value: fmt(n.timecodeJumps, 0) + ' Sprünge', verdict: tcOk ? 'ok' : 'warn' },
+      { label: 'Empfänger verwirft keine Bilder und Tonblöcke', value: sdk ? `${fmt(sdk.videoDropped, 0)} / ${fmt(sdk.audioDropped, 0)}` : '–', verdict: sdk ? (sdk.videoDropped || sdk.audioDropped ? 'fail' : 'ok') : 'na' },
+      { label: 'Verbindung zur Quelle steht', value: sdk ? fmt(sdk.connections, 0) + ' Verbindung(en)' : '–', verdict: sdk ? (sdk.connections ? 'ok' : 'warn') : 'na' },
+      { label: 'Warteschlange des Empfängers klein (höchstens 3 Bilder)', value: sdk ? fmt(sdk.videoQueued, 0) : '–', verdict: sdk ? (sdk.videoQueued > 3 ? 'warn' : 'ok') : 'na' },
+      { label: 'Ton ohne Lücken (Zeitcode lückenlos)', value: au ? fmt(au.gaps, 0) + ' Lücken' : 'kein Ton', verdict: au ? (au.gaps ? 'warn' : 'ok') : 'na' },
+      { label: 'Format bleibt gleich', value: fmt(n.formatChanges, 0) + ' Wechsel', verdict: n.formatChanges ? 'warn' : 'ok' },
+    ]);
+    kv($('ndiFormat'), [
+      ['Quelle', n.source], ['Adresse', n.url || 'über mDNS gefunden'],
+      ['Bildgröße', f ? `${f.width} × ${f.height}` : null], ['Pixelformat (FourCC)', f ? f.fourcc : null],
+      ['Bildrate', f ? `${f.rateNumerator}/${f.rateDenominator} = ${fmt(f.fps, 3)} Hz` : null],
+      ['Halbbilder', f ? (f.interlaced ? 'ja' : 'nein (progressiv)') : null],
+      ['dekodierte Daten', fmt(n.rate.decodedMbit, 0) + ' Mbit/s'],
+      ['Schnittstelle Empfang / Senden', n.rate.interfaceRxMbit !== null ? `${fmt(n.rate.interfaceRxMbit, 1)} / ${fmt(n.rate.interfaceTxMbit, 1)} Mbit/s` : null],
+    ]);
+  }
+
   // ---------- ST 2022-6 ----------
   function renderHbrmt(s) {
     const h = s.hbrmt;
@@ -1363,17 +1474,18 @@
         const rate = f.kind === 'video'
           ? fmt(txVideoGbit(f.video.width, f.video.height, parseFloat(f.video.rate), f.video.interlaced, f.video.sampling, f.video.depth) * 1000, 0) + ' Mbit/s'
           : f.kind === 'jxs' ? `1:${fmt(2 * f.jxs.depth * f.jxs.bppDenominator / f.jxs.bppNumerator, 1)} · ` + fmt(f.jxs.width * (f.jxs.interlaced ? f.jxs.height / 2 : f.jxs.height) * f.jxs.bppNumerator / f.jxs.bppDenominator * parseFloat(f.jxs.rate) / 1e6, 0) + ' Mbit/s'
+          : f.kind === 'ndi' ? 'ca. 100–250 Mbit/s'
           : f.kind === 'anc' ? '< 1 Mbit/s'
           : f.kind === 'hbrmt' ? '270 Mbit/s'
           : fmt(f.audio.sampleRate * f.audio.channels * f.audio.bitDepth / 1e6, 2) + ' Mbit/s';
         return `<tr><td><span class="txstate ${f.state}">${txStateLabel[f.state] || f.state}</span>${f.state === 'starting' ? '<span class="sub">wartet ggf. auf PTP</span>' : ''}</td>
           <td>${esc(f.label)}</td><td><span class="tag ${f.kind}">${kindLabel[f.kind]}</span></td><td class="mono">${esc(f.format)}</td>
-          <td class="mono">${esc(f.ip)}:${f.udpPort}</td><td class="num">${f.payloadType}</td><td class="num">${rate}</td>
+          <td class="mono">${f.kind === 'ndi' ? esc(f.ndi.source) : `${esc(f.ip)}:${f.udpPort}`}</td><td class="num">${f.kind === 'ndi' ? '–' : f.payloadType}</td><td class="num">${rate}</td>
           <td class="actions">
             ${running ? `<button class="btn small" data-tx="stop" data-id="${esc(f.id)}" ${f.state === 'stopping' ? 'disabled' : ''}>Stoppen</button>`
                       : `<button class="btn small primary" data-tx="start" data-id="${esc(f.id)}" ${busy ? 'disabled' : ''}>Starten</button>`}
             <button class="btn small" data-tx="edit" data-id="${esc(f.id)}" ${f.state === 'stopped' || f.state === 'error' ? '' : 'disabled title="Nur im gestoppten Zustand"'}>Ändern</button>
-            <button class="btn small" data-tx="sdp" data-id="${esc(f.id)}" title="SDP-Beschreibung anzeigen">SDP</button>
+            ${f.kind === 'ndi' ? '' : `<button class="btn small" data-tx="sdp" data-id="${esc(f.id)}" title="SDP-Beschreibung anzeigen">SDP</button>`}
             <button class="btn small" data-tx="monitor" data-id="${esc(f.id)}" title="Den Strom über den Empfangsport überwachen">Überwachen</button>
             <button class="btn small danger" data-tx="remove" data-id="${esc(f.id)}" ${busy ? 'disabled' : ''}>Löschen</button></td></tr>
           ${f.message ? `<tr><td></td><td colspan="7" class="wrap">${esc(f.message)}</td></tr>` : ''}`;
@@ -1505,6 +1617,7 @@
     const form = $('addFlowForm');
     const kind = form.elements.kind.value;
     form.querySelectorAll('[data-kind]').forEach(el => { el.hidden = !el.dataset.kind.split(' ').includes(kind); });
+    form.elements.address.required = kind !== 'ndi'; // ausgeblendete Pflichtfelder blockieren das Absenden
   }
 
   $('addFlowBtn').addEventListener('click', () => openForm());
@@ -1517,6 +1630,14 @@
     e.preventDefault();
     const f = e.target.elements;
     const kind = f.kind.value;
+    if (kind === 'ndi') {
+      const ndiSpec = [f.ndiSource.value.trim()];
+      if (!ndiSpec[0]) return;
+      if (f.ndiUrl.value.trim()) ndiSpec.push('url=' + f.ndiUrl.value.trim());
+      if (f.name.value.trim()) ndiSpec.push('name=' + f.name.value.trim().replace(/,/g, ' '));
+      postFlow({ kind, spec: ndiSpec.join(',') });
+      return;
+    }
     const spec = [f.address.value.trim()];
     if (f.red.value.trim()) spec.push('red=' + f.red.value.trim());
     if (f.source.value.trim()) spec.push('source=' + f.source.value.trim());
@@ -1572,6 +1693,10 @@
         prefill.ptime = { '125us': '0.125', '250us': '0.25', '333us': '0.333', '1ms': '1', '4ms': '4' }[pt] || '1';
       }
       openForm(prefill);
+    } else if (action === 'ndi') {
+      const x = ((state.flowsData.ndi || {}).sources || [])[+btn.dataset.index];
+      if (!x) return;
+      postFlow({ kind: 'ndi', spec: [x.name.replace(/,/g, ' '), x.url ? 'url=' + x.url : null].filter(Boolean).join(',') });
     } else if (action === 'sap') {
       postFlow({ sap: btn.dataset.key });
     }
@@ -1585,13 +1710,15 @@
 
   function renderPreviewCards(s) {
     const kind = s.flow ? s.flow.kind : null;
-    $('videoPreviewCard').hidden = kind !== 'video' && kind !== 'jxs';
+    $('videoPreviewCard').hidden = kind !== 'video' && kind !== 'jxs' && kind !== 'ndi';
     if (kind === 'video' && s.video && s.video.pixelFormat && !s.video.pixelFormat.previewSupported) {
       $('previewOverlay').textContent = `Vorschau nur für YCbCr-4:2:2 10 Bit (Flow: ${s.video.pixelFormat.name})`;
+    } else if (kind === 'ndi' && s.ndi && !s.ndi.previewSupported) {
+      $('previewOverlay').textContent = 'Vorschau für NDI braucht ein Programm mit NDI SDK';
     } else if (kind === 'jxs' && s.jxs && !s.jxs.previewSupported) {
       $('previewOverlay').textContent = 'Vorschau für JPEG XS braucht ein Programm, das mit SVT-JPEG-XS gebaut wurde (scripts/install-svt-jpegxs.sh)';
     }
-    $('audioPreviewCard').hidden = kind !== 'audio';
+    $('audioPreviewCard').hidden = kind !== 'audio' && kind !== 'ndi';
     $('noPreview').hidden = !!kind;
     const key = `${state.tab}|${state.flowId}|${kind}`;
     if (key !== preview.flowKey) {
@@ -1608,11 +1735,20 @@
     preview.from = 0;
     preview.lastSeq = 0;
     if (state.tab !== 'preview') return;
-    if (kind === 'video' || kind === 'jxs') {
-      $('videoPreviewInfo').textContent = `${s.flow.label} · ${kind === 'jxs' ? 'JPEG XS ' + (s.jxs.flowFormat || '') : s.video.format}`;
+    if (kind === 'video' || kind === 'jxs' || kind === 'ndi') {
+      const info = kind === 'jxs' ? 'JPEG XS ' + (s.jxs.flowFormat || '') : kind === 'ndi' ? 'NDI ' + s.ndi.source : s.video.format;
+      $('videoPreviewInfo').textContent = `${s.flow.label} · ${info}`;
       preview.shown = [];
       preview.bytes = [];
       videoLoop(preview.videoRun);
+    }
+    if (kind === 'ndi') {
+      const a = s.ndi.audio;
+      const channels = a ? a.channels : 2;
+      $('audioPreviewInfo').textContent = `${s.flow.label} · NDI ${a ? a.sampleRate + ' Hz, ' : ''}${channels} Kanäle`;
+      buildMeters(`NDI/${a ? a.sampleRate : 48000}/${channels} `);
+      fetchAudio();
+      preview.audioTimer = setInterval(fetchAudio, 150);
     } else if (kind === 'audio') {
       $('audioPreviewInfo').textContent = `${s.flow.label} · ${s.audio.format}`;
       buildMeters(s.audio.format);

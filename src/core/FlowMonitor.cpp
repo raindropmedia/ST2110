@@ -109,6 +109,9 @@ FlowMonitor::FlowMonitor(FlowConfig config, EventSink sink, Clock clock)
     if (config_.jxs) {
         jxsAnalyzer_ = std::make_unique<JxsAnalyzer>(config_.jxs->format);
     }
+    if (config_.ndi) {
+        ndiAnalyzer_ = std::make_unique<NdiAnalyzer>(config_.ndi->source);
+    }
     if (config_.audio) {
         audioAnalyzer_ = std::make_unique<AudioPacketAnalyzer>(config_.audio->format);
         audioPreview_.configure(config_.audio->format.sampleRate, config_.audio->format.channels);
@@ -357,6 +360,55 @@ void FlowMonitor::onJxsPacket(const uint8_t* rtp, size_t size, uint64_t arrivalN
     }
 }
 
+namespace {
+const char* ndiEventLevel(NdiAnalyzer::Level level) {
+    return level == NdiAnalyzer::Level::Fail ? "error" : level == NdiAnalyzer::Level::Warn ? "warn" : "info";
+}
+} // namespace
+
+void FlowMonitor::onNdiVideo(const NdiVideoReport& report, int64_t wallNs) {
+    std::lock_guard lock(mutex_);
+    if (!ndiAnalyzer_) {
+        return;
+    }
+    const bool first = !ndiAnalyzer_->hasFrames();
+    if (const auto note = ndiAnalyzer_->addVideo(report, now(), wallNs)) {
+        addEventLocked(ndiEventLevel(note->level), "NDI: " + note->text);
+    } else if (first) {
+        char text[96];
+        std::snprintf(text, sizeof text, "NDI: erstes Bild %ux%u %s", report.width, report.height,
+                      report.fourcc);
+        addEventLocked("info", text);
+    }
+}
+
+void FlowMonitor::onNdiAudio(const NdiAudioReport& report, int64_t wallNs) {
+    std::lock_guard lock(mutex_);
+    if (!ndiAnalyzer_) {
+        return;
+    }
+    if (const auto note = ndiAnalyzer_->addAudio(report, now(), wallNs)) {
+        addEventLocked(ndiEventLevel(note->level), "NDI: " + note->text);
+    }
+}
+
+void FlowMonitor::onNdiPerformance(const NdiPerformance& performance) {
+    std::lock_guard lock(mutex_);
+    if (!ndiAnalyzer_) {
+        return;
+    }
+    if (const auto note = ndiAnalyzer_->addPerformance(performance, now())) {
+        addEventLocked(ndiEventLevel(note->level), "NDI: " + note->text);
+    }
+}
+
+void FlowMonitor::onNdiInterfaceBytes(uint64_t rxBytes, uint64_t txBytes) {
+    std::lock_guard lock(mutex_);
+    if (ndiAnalyzer_) {
+        ndiAnalyzer_->addInterfaceBytes(rxBytes, txBytes, now());
+    }
+}
+
 void FlowMonitor::onAncFrame(const AncFrameReport& report) {
     std::lock_guard lock(mutex_);
     if (!ancAnalyzer_) {
@@ -453,6 +505,9 @@ void FlowMonitor::reset() {
     }
     if (jxsAnalyzer_) {
         jxsAnalyzer_->reset();
+    }
+    if (ndiAnalyzer_) {
+        ndiAnalyzer_->reset();
     }
     // Zähler von MTL laufen weiter: ab jetzt zählt nur, was nach dem Zurücksetzen dazukommt.
     counters_.baseline = counters_.raw;
@@ -680,6 +735,14 @@ json FlowMonitor::hbrmtSnapshot(const SnapshotData& d, double windowSec) const {
     return out;
 }
 
+json FlowMonitor::ndiSnapshot(const SnapshotData& d, double windowSec) const {
+    json out = d.ndi ? d.ndi->toJson(d.ancNow, windowSec, kMaxSeriesPoints) : json::object();
+    out["source"] = config_.ndi->source;
+    out["url"] = config_.ndi->url.empty() ? json(nullptr) : json(config_.ndi->url);
+    out["previewSupported"] = previewSupported_.load();
+    return out;
+}
+
 json FlowMonitor::jxsSnapshot(const SnapshotData& d, double windowSec) const {
     const auto& a = *config_.jxs;
     json flows{{"P", flowToJson(a.primary)}};
@@ -738,6 +801,20 @@ std::optional<Compliance> FlowMonitor::verdictLocked(Path path) const {
         }
         return Compliance::Failed;
     }
+    if (config_.ndi) {
+        if (path != Path::Primary || !ndiAnalyzer_ || !ndiAnalyzer_->hasFrames()) {
+            return std::nullopt;
+        }
+        switch (ndiAnalyzer_->verdict(now())) {
+        case NdiAnalyzer::Level::Ok:
+            return Compliance::Narrow;
+        case NdiAnalyzer::Level::Warn:
+            return Compliance::Wide;
+        case NdiAnalyzer::Level::Fail:
+            break;
+        }
+        return Compliance::Failed;
+    }
     if (config_.hbrmt) {
         if (path != Path::Primary || !hbrmtAnalyzer_ || !hbrmtAnalyzer_->hasPackets()) {
             return std::nullopt;
@@ -790,6 +867,7 @@ json FlowMonitor::summary() {
                   : config_.anc   ? (ancAnalyzer_ ? ancAnalyzer_->frames() : 0)
                   : config_.hbrmt ? (hbrmtAnalyzer_ ? hbrmtAnalyzer_->frames() : 0)
                   : config_.jxs   ? (jxsAnalyzer_ ? jxsAnalyzer_->frames() : 0)
+                  : config_.ndi   ? (ndiAnalyzer_ ? ndiAnalyzer_->frames() : 0)
                                   : audio_[0].total.periods()}};
 }
 
@@ -858,6 +936,9 @@ json FlowMonitor::snapshot(double windowSec) {
         if (jxsAnalyzer_) {
             d->jxs = *jxsAnalyzer_;
         }
+        if (ndiAnalyzer_) {
+            d->ndi = *ndiAnalyzer_;
+        }
         d->ancNow = now();
     }
     return json{
@@ -869,6 +950,7 @@ json FlowMonitor::snapshot(double windowSec) {
         {"anc", config_.anc ? ancSnapshot(*d, windowSec) : json(nullptr)},
         {"hbrmt", config_.hbrmt ? hbrmtSnapshot(*d, windowSec) : json(nullptr)},
         {"jxs", config_.jxs ? jxsSnapshot(*d, windowSec) : json(nullptr)},
+        {"ndi", config_.ndi ? ndiSnapshot(*d, windowSec) : json(nullptr)},
         {"counters", d->counters.any ? countersJson(d->counters.current) : json(nullptr)},
         {"rates", ratesJson(d->counters)},
     };
@@ -894,11 +976,15 @@ json FlowMonitor::takeIntervalRecord() {
         out["jxs"].erase("series");
         out["jxs"].erase("system10");
     }
+    if (config_.ndi && ndiAnalyzer_) {
+        out["ndi"] = ndiAnalyzer_->toJson(now(), 1.0, 1);
+        out["ndi"].erase("series");
+    }
     for (size_t i = 0; i < count; ++i) {
         const Path path = static_cast<Path>(i);
         json entry;
         if (!config_.video && !config_.audio) {
-            continue; // ANC und ST 2022-6 liefern ihre Werte unter "anc" bzw. "hbrmt"
+            continue; // ANC, ST 2022-6, JPEG XS und NDI liefern ihre Werte unter eigenen Schlüsseln
         }
         if (config_.video) {
             entry = statsToJson(video_[i].interval);
@@ -955,6 +1041,10 @@ json FlowMonitor::summaryRecord() {
         out["jxs"].erase("series");
         out["jxs"].erase("system10");
     }
+    if (config_.ndi && ndiAnalyzer_) {
+        out["ndi"] = ndiAnalyzer_->toJson(now(), 1.0, 1);
+        out["ndi"].erase("series");
+    }
     for (size_t i = 0; i < count; ++i) {
         const Path path = static_cast<Path>(i);
         json entry;
@@ -1010,6 +1100,9 @@ uint64_t FlowMonitor::received() const {
     }
     if (config_.jxs) {
         return jxsAnalyzer_ ? jxsAnalyzer_->frames() : 0;
+    }
+    if (config_.ndi) {
+        return ndiAnalyzer_ ? ndiAnalyzer_->frames() : 0;
     }
     return audio_[0].total.periods() + audio_[1].total.periods();
 }

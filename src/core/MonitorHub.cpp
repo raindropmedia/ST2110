@@ -45,6 +45,7 @@ std::string MonitorHub::nextIdLocked(Media media) {
                                : media == Media::Audio ? "a" + std::to_string(nextAudio_++)
                                : media == Media::Anc   ? "d" + std::to_string(nextAnc_++)
                                : media == Media::Jxs   ? "j" + std::to_string(nextJxs_++)
+                               : media == Media::Ndi   ? "n" + std::to_string(nextNdi_++)
                                                        : "h" + std::to_string(nextHbrmt_++);
         const bool used =
             std::any_of(flows_.begin(), flows_.end(), [&](const auto& f) { return f->id() == id; });
@@ -70,6 +71,16 @@ std::shared_ptr<FlowMonitor> MonitorHub::addFlow(FlowConfig config, std::string&
             return nullptr;
         }
         for (const auto& f : flows_) {
+            if (config.ndi) { // NDI: gleiche Quelle nur einmal; Adressen spielen keine Rolle
+                if (f->config().ndi && f->config().ndi->source == config.ndi->source) {
+                    error = "Die NDI-Quelle wird bereits von „" + f->config().label + "“ überwacht.";
+                    return nullptr;
+                }
+                continue;
+            }
+            if (f->config().ndi) {
+                continue;
+            }
             if (f->matches(config.primary().ip, config.primary().udpPort) ||
                 (config.redundant() && f->matches(config.redundant()->ip, config.redundant()->udpPort))) {
                 error = "Adresse wird bereits von „" + f->config().label + "“ überwacht.";
@@ -88,8 +99,9 @@ std::shared_ptr<FlowMonitor> MonitorHub::addFlow(FlowConfig config, std::string&
                                        : config.audio ? "Ton "
                                        : config.anc   ? "Zusatzdaten "
                                        : config.jxs   ? "JPEG XS "
+                                       : config.ndi   ? "NDI "
                                                       : "ST 2022-6 ") +
-                           config.primary().ip;
+                           (config.ndi ? config.ndi->source : config.primary().ip);
         }
         const std::string label = config.label;
         auto sink = [this, label](const std::string& id, const std::string& level, const std::string& text) {
@@ -99,8 +111,10 @@ std::shared_ptr<FlowMonitor> MonitorHub::addFlow(FlowConfig config, std::string&
         flow = std::make_shared<FlowMonitor>(config, sink, clock);
         flows_.push_back(flow);
         addEventLocked("info",
-                       "Flow „" + label + "“ hinzugefügt (" + config.formatName() + ", " +
-                           config.primary().ip + ":" + std::to_string(config.primary().udpPort) + ")",
+                       "Flow „" + label + "“ hinzugefügt (" + config.formatName() +
+                           (config.ndi ? std::string(")")
+                                       : ", " + config.primary().ip + ":" +
+                                             std::to_string(config.primary().udpPort) + ")"),
                        config.id);
     }
     return flow;
@@ -217,6 +231,13 @@ void MonitorHub::setDiscoveryStatus(json status) {
     discoveryStatus_ = std::move(status);
 }
 
+void MonitorHub::setNdiSources(std::vector<NdiSourceInfo> sources, bool available, std::string note) {
+    std::lock_guard lock(mutex_);
+    ndiSources_ = std::move(sources);
+    ndiAvailable_ = available;
+    ndiNote_ = std::move(note);
+}
+
 std::string MonitorHub::announcedSdp(const std::string& key) const {
     std::lock_guard lock(mutex_);
     const auto* e = sap_.find(key);
@@ -253,6 +274,7 @@ json MonitorHub::flowsJson() {
     json discovered = json::array();
     json announced = json::array();
     json status;
+    json ndi;
     {
         std::lock_guard lock(mutex_);
         const double t = now();
@@ -286,8 +308,24 @@ json MonitorHub::flowsJson() {
                                      {"lastSeenSec", t - e.lastSeen}});
         }
         status = discoveryStatus_;
+        json sources = json::array();
+        for (const auto& s : ndiSources_) {
+            std::string id;
+            for (const auto& f : list) {
+                if (f->config().ndi && f->config().ndi->source == s.name) {
+                    id = f->id();
+                }
+            }
+            sources.push_back(json{{"name", s.name},
+                                   {"url", s.url.empty() ? json(nullptr) : json(s.url)},
+                                   {"monitored", id.empty() ? json(nullptr) : json(id)}});
+        }
+        ndi = json{{"available", ndiAvailable_},
+                   {"note", ndiNote_.empty() ? json(nullptr) : json(ndiNote_)},
+                   {"sources", sources}};
     }
-    return json{{"monitored", monitored},
+    return json{{"ndi", ndi},
+                {"monitored", monitored},
                 {"maxFlows", config_.maxFlows},
                 {"discovered", discovered},
                 {"announced", announced},

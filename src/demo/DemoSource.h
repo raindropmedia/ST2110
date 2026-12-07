@@ -4,6 +4,7 @@
 #include "core/MonitorHub.h"
 #include "core/Options.h"
 #include "core/SyntheticSender.h"
+#include "demo/DemoNdiStream.h"
 
 #include <atomic>
 #include <memory>
@@ -86,6 +87,7 @@ class DemoSource : public FlowController {
     std::mutex previewMutex_; // schützt previewTargets_ (kurz gehalten)
     std::vector<PreviewTarget> previewTargets_;
     std::atomic<bool> glitch_{false};
+    std::vector<std::unique_ptr<DemoNdiStream>> ndiStreams_; // geschützt durch mutex_
 };
 
 } // namespace st2110

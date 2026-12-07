@@ -1,4 +1,4 @@
-# ADR 0012: Waveform, Vektorskop und Pegelprüfung aus den Originalwerten
+# ADR 0013: Waveform, Vektorskop und Pegelprüfung aus den Originalwerten
 
 - Status: vorgeschlagen (Entwurf; Schritt 1 umgesetzt: Kolorimetrie aus dem SDP, `src/core/Colorimetry`)
 - Datum: 2026-12-07

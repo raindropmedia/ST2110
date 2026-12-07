@@ -97,8 +97,9 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
         std::vector<std::string> errors;
         if (body.contains("spec") && body["spec"].is_string()) {
             const std::string kind = body.value("kind", "");
-            if (kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt" && kind != "jxs") {
-                sendJson(res, json{{"error", "kind muss video, audio, anc, jxs oder hbrmt sein"}}, 400);
+            if (kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt" && kind != "jxs" &&
+                kind != "ndi") {
+                sendJson(res, json{{"error", "kind muss video, audio, anc, jxs, ndi oder hbrmt sein"}}, 400);
                 return;
             }
             FlowConfig flow;
@@ -107,6 +108,7 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
                                 : kind == "audio" ? Media::Audio
                                 : kind == "anc"   ? Media::Anc
                                 : kind == "jxs"   ? Media::Jxs
+                                : kind == "ndi"   ? Media::Ndi
                                                   : Media::Hbrmt;
             if (!parseFlowSpec(media, body["spec"].get<std::string>(), flow, error)) {
                 sendJson(res, json{{"error", error}}, 400);
@@ -152,8 +154,8 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
     });
     s.Get("/api/preview/video", [this](const httplib::Request& req, httplib::Response& res) {
         auto flow = hub_.flow(req.get_param_value("flow"));
-        if (!flow || (!flow->config().video && !flow->config().jxs)) {
-            sendJson(res, json{{"error", "Kein Video- oder JPEG-XS-Flow mit dieser ID"}}, 404);
+        if (!flow || (!flow->config().video && !flow->config().jxs && !flow->config().ndi)) {
+            sendJson(res, json{{"error", "Kein Video-, JPEG-XS- oder NDI-Flow mit dieser ID"}}, 404);
             return;
         }
         PreviewSettings settings;
@@ -197,8 +199,8 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
     });
     s.Get("/api/preview/audio", [this](const httplib::Request& req, httplib::Response& res) {
         auto flow = hub_.flow(req.get_param_value("flow"));
-        if (!flow || !flow->config().audio) {
-            sendJson(res, json{{"error", "Kein Tonflow mit dieser ID"}}, 404);
+        if (!flow || (!flow->config().audio && !flow->config().ndi)) {
+            sendJson(res, json{{"error", "Kein Ton- oder NDI-Flow mit dieser ID"}}, 404);
             return;
         }
         uint64_t from = 0;
@@ -216,7 +218,9 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
         }
         auto& preview = flow->audioPreview();
         preview.request(flow->clockNow());
-        const auto chunk = preview.read(from, pair, flow->config().audio->format.sampleRate);
+        // höchstens eine Sekunde je Abruf (NDI: die Rate kommt vom Sender und steht erst im Puffer)
+        const uint32_t rate = flow->config().audio ? flow->config().audio->format.sampleRate : 48000;
+        const auto chunk = preview.read(from, pair, rate);
         std::string peaks;
         for (size_t i = 0; i < chunk.peaksDbfs.size(); ++i) {
             char buffer[16];
@@ -263,7 +267,7 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
                             FlowConfig& flow, bool& start, std::string& error) {
         const json body = json::parse(text, nullptr, false);
         if (body.is_discarded() || !body.is_object() || !body.contains("spec") || !body["spec"].is_string()) {
-            error = "Erwartet {\"kind\": \"video\"|\"audio\"|\"anc\"|\"jxs\"|\"hbrmt\", \"spec\": "
+            error = "Erwartet {\"kind\": \"video\"|\"audio\"|\"anc\"|\"jxs\"|\"ndi\"|\"hbrmt\", \"spec\": "
                     "\"ip:port,…\"}.";
             return false;
         }
@@ -273,13 +277,14 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
         } else {
             const std::string kind = body.value("kind", "");
             if (needKind && kind != "video" && kind != "audio" && kind != "anc" && kind != "hbrmt" &&
-                kind != "jxs") {
-                error = "kind muss video, audio, anc, jxs oder hbrmt sein.";
+                kind != "jxs" && kind != "ndi") {
+                error = "kind muss video, audio, anc, jxs, ndi oder hbrmt sein.";
                 return false;
             }
             media = kind == "audio"   ? Media::Audio
                     : kind == "anc"   ? Media::Anc
                     : kind == "jxs"   ? Media::Jxs
+                    : kind == "ndi"   ? Media::Ndi
                     : kind == "hbrmt" ? Media::Hbrmt
                                       : Media::Video;
         }

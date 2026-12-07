@@ -151,7 +151,7 @@ geprüft (ADR 0009).
 Oberfläche als `colorimetry=BT601|BT709|BT2020|BT2100|…`, `tcs=SDR|PQ|HLG|…` und `range=NARROW|FULLPROTECT|FULL`. Fehlen `TCS` oder
 `RANGE`, gelten nach ST 2110-20 SDR und NARROW; fehlt `colorimetry`, nimmt der Messplatz BT709 an und zeigt das als Annahme
 (Snapshot `video.color` bzw. `jxs.color`). Unbekannte Werte in einer SDP gelten als nicht angegeben. Der Testsender sendet BT709 SDR
-(YCbCr NARROW, RGB FULL) und lehnt andere Angaben ab. Grundlage für Waveform und Vektorskop (ADR 0012, Schritt 1).
+(YCbCr NARROW, RGB FULL) und lehnt andere Angaben ab. Grundlage für Waveform und Vektorskop (ADR 0013, Schritt 1).
 
 **NMOS (IS-04/IS-05, ohne Registry):** `--nmos 0.0.0.0:8091` startet eine Node API (v1.3) und eine Connection API (v1.1) und kündigt den Knoten per mDNS
 (`_nmos-node._tcp`) an; `--nmos-address` und `--nmos-label` passen Adresse und Namen an. Die Testsender erscheinen als Sender (Starten, Stoppen, Ziel ändern per
@@ -167,6 +167,13 @@ Komponenten, Abtastung, Bittiefe, Zerlegung, verlustfrei. MTL hat für ST 2110-2
 es den **MTL-Patch 0004** (`notify_rtp_packet` an `st22_rx_ops`: RTP-Paket mit Ankunftszeit, `ST22_RX_PACKET_HOOK`). Das Urteil heißt „in Ordnung /
 Warnung / Fehler“ und beruht auf beobachteten Fehlern; ein narrow/wide-Urteil nach ST 2110-21 gibt es hier nicht. MTL empfängt nur die
 Codestream-Paketierung (K=0); Pakete der Slice-Paketierung werden gemessen, aber nicht zu Bildern zusammengesetzt. Ungeprüft auf Hardware (ADR 0010).
+**NDI (SDK 6, Verwaltungsnetz):** `--ndi "RECHNER (Kamera 1)"` überwacht eine NDI-Quelle, `--tx-ndi "Name[,format=…,channels=2,timecode=wall]"` sendet Testbild
+und Testton als NDI-Quelle; in der Oberfläche: Karte „NDI-Quellen im Netz“ (Überwachen mit einem Klick), Tab „NDI“ (Bildrate, Bildabstand, Zeitcode, Versatz/Jitter/Drift
+gegen den Sendezeitstempel, verworfene Bilder und Tonblöcke, Warteschlange, Verbindungen, Schnittstellenrate), Vorschau mit Ton. Die Messung liefert Werte der Anwendungsebene
+(das SDK gibt keine Pakete heraus), das Urteil beruht auf beobachteten Fehlern. Voraussetzung: das NDI SDK 6 von ndi.video (eigene Lizenz, nicht im Repository):
+Installer ausführen, dann `scripts/install-ndi-sdk.sh "<Pfad>/NDI SDK for Linux"` und neu bauen (`NDI SDK gefunden` in der cmake-Ausgabe); ohne SDK läuft alles andere unverändert.
+`--ndi-extra-ips a,b` fragt zusätzliche Adressen ab (andere Subnetze), `--no-ndi` schaltet NDI aus. **Ungeprüft gegen die echte Bibliothek** ([ADR 0012](docs/adr/0012-ndi.md)).
+
 **Vorschau für JPEG XS:** Der Tab „Vorschau“ zeigt auch JPEG-XS-Flows (Codestream wird mit dem Decoder von SVT-JPEG-XS dekodiert, bei kleiner Vorschau gleich in halber oder viertel Auflösung); ohne SVT-JPEG-XS im Programm erscheint ein Hinweis.
 **Testsender für JPEG XS:** `--tx-jxs <ip:port[,format=…,depth=8|10|12,bpp=3,pt=112]>` (Kompression als `bpp=3`, `bpp=5/2` oder Verhältnis `bpp=1:8`, bezogen auf unkomprimiertes 4:2:2) bzw. Art „Testbild JPEG XS“ in der Oberfläche kodiert das
 Testbild mit [SVT-JPEG-XS](https://github.com/OpenVisualCloud/SVT-JPEG-XS) (4:2:2, konstante Bitrate, Codestream-Paketierung) und sendet es über

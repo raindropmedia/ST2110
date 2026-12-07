@@ -399,4 +399,33 @@ void renderTestTonePcm(uint8_t* dst, uint64_t sampleIndex, size_t frames, uint16
     }
 }
 
+void planarToUyvy8(const uint16_t* y, const uint16_t* cb, const uint16_t* cr, uint32_t width, uint32_t lines,
+                   int depth, uint8_t* dst, size_t stride) {
+    const int shift = std::max(0, depth - 8);
+    for (uint32_t row = 0; row < lines; ++row) {
+        const uint16_t* yl = y + static_cast<size_t>(row) * width;
+        const uint16_t* bl = cb + static_cast<size_t>(row) * (width / 2);
+        const uint16_t* rl = cr + static_cast<size_t>(row) * (width / 2);
+        uint8_t* out = dst + static_cast<size_t>(row) * stride;
+        for (uint32_t x = 0; x + 1 < width; x += 2) {
+            out[0] = static_cast<uint8_t>(std::min<int>(255, bl[x / 2] >> shift));
+            out[1] = static_cast<uint8_t>(std::min<int>(255, yl[x] >> shift));
+            out[2] = static_cast<uint8_t>(std::min<int>(255, rl[x / 2] >> shift));
+            out[3] = static_cast<uint8_t>(std::min<int>(255, yl[x + 1] >> shift));
+            out += 4;
+        }
+    }
+}
+
+void renderTestToneFloatPlanar(float* dst, uint64_t sampleIndex, size_t frames, uint16_t channels,
+                               uint32_t sampleRate) {
+    std::vector<float> interleaved;
+    generateTestTone(interleaved, sampleIndex, frames, channels, sampleRate);
+    for (size_t f = 0; f < frames; ++f) {
+        for (uint16_t c = 0; c < channels; ++c) {
+            dst[static_cast<size_t>(c) * frames + f] = interleaved[f * channels + c];
+        }
+    }
+}
+
 } // namespace st2110

@@ -146,4 +146,13 @@ class PlanarPatternGenerator {
 void renderTestTonePcm(uint8_t* dst, uint64_t sampleIndex, size_t frames, uint16_t channels,
                        uint32_t sampleRate, uint8_t bitDepth);
 
+// Wandelt planare Ebenen (16-Bit-Wörter, Wert in den unteren Bits, YCbCr 4:2:2 mit halber Chromabreite) in
+// UYVY mit 8 Bit (Cb Y0 Cr Y1); stride in Byte (mindestens 2 × width). Für das NDI-Testbild.
+void planarToUyvy8(const uint16_t* y, const uint16_t* cb, const uint16_t* cr, uint32_t width, uint32_t lines,
+                   int depth, uint8_t* dst, size_t stride);
+
+// Testton als float, planar (Kanal c ab dst + c × frames), für frames Abtastwerte je Kanal ab sampleIndex.
+void renderTestToneFloatPlanar(float* dst, uint64_t sampleIndex, size_t frames, uint16_t channels,
+                               uint32_t sampleRate);
+
 } // namespace st2110
