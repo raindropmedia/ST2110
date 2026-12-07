@@ -89,3 +89,61 @@ TEST_CASE("Pixelgruppen nach RFC 4175 / MTL (st20_pgroups)") {
     rgb.pixel = PixelFormat{Sampling::Rgb, 12};
     CHECK(rgb.name() == "1920x1080p50 RGB 12 Bit");
 }
+
+TEST_CASE("Kolorimetrie: Namen, Lesen ohne Groß-/Kleinschreibung, Vorgaben") {
+    CHECK(parseColorimetry("bt2020") == Colorimetry::Bt2020);
+    CHECK(parseColorimetry("ST2065-1") == Colorimetry::St2065_1);
+    CHECK_FALSE(parseColorimetry("BT2021"));
+    CHECK(parseTransfer("pq") == TransferCharacteristic::Pq);
+    CHECK(parseTransfer("BT2100LINHLG") == TransferCharacteristic::Bt2100LinHlg);
+    CHECK(parseRange("FullProtect") == SignalRange::FullProtect);
+    CHECK_FALSE(parseRange("LIMITED"));
+    for (auto c : {Colorimetry::Bt601, Colorimetry::Bt709, Colorimetry::Bt2020, Colorimetry::Bt2100,
+                   Colorimetry::St2065_1, Colorimetry::St2065_3, Colorimetry::Unspecified, Colorimetry::Xyz,
+                   Colorimetry::Alpha}) {
+        CHECK(parseColorimetry(colorimetryName(c)) == c);
+    }
+    for (auto t : {TransferCharacteristic::Sdr, TransferCharacteristic::Pq, TransferCharacteristic::Hlg,
+                   TransferCharacteristic::Linear, TransferCharacteristic::Bt2100LinPq,
+                   TransferCharacteristic::Bt2100LinHlg, TransferCharacteristic::St2065_1,
+                   TransferCharacteristic::St428_1, TransferCharacteristic::Density,
+                   TransferCharacteristic::St2115LogS3, TransferCharacteristic::Unspecified}) {
+        CHECK(parseTransfer(transferName(t)) == t);
+    }
+    const ColorInfo none;
+    CHECK_FALSE(none.colorimetryGiven());
+    CHECK(none.name() == "BT709 SDR NARROW");
+}
+
+TEST_CASE("SDP: colorimetry, TCS und RANGE") {
+    const std::string head =
+        "v=0\nm=video 5004 RTP/AVP 96\nc=IN IP4 239.1.1.1\na=rtpmap:96 raw/90000\n"
+        "a=fmtp:96 sampling=YCbCr-4:2:2; width=3840; height=2160; exactframerate=50; depth=10";
+    std::string error;
+
+    auto session = parseSdp(head + "; colorimetry=BT2100; TCS=HLG; RANGE=FULL\n", error);
+    REQUIRE(session);
+    auto video = sdpVideo(*session, error);
+    REQUIRE(video);
+    CHECK(video->format.color.colorimetry == Colorimetry::Bt2100);
+    CHECK(video->format.color.transfer == TransferCharacteristic::Hlg);
+    CHECK(video->format.color.range == SignalRange::Full);
+    CHECK(video->format.color.name() == "BT2100 HLG FULL");
+
+    // Ohne Angaben: SDR und NARROW nach ST 2110-20, BT709 als gekennzeichnete Annahme
+    session = parseSdp(head + "\n", error);
+    REQUIRE(session);
+    video = sdpVideo(*session, error);
+    REQUIRE(video);
+    CHECK_FALSE(video->format.color.colorimetryGiven());
+    CHECK(video->format.color.effectiveRange() == SignalRange::Narrow);
+    CHECK(video->format.color.name() == "BT709 SDR NARROW");
+
+    // Unbekannte Werte verhindern den Flow nicht, gelten aber als nicht angegeben
+    session = parseSdp(head + "; colorimetry=BT2099; TCS=pq\n", error);
+    REQUIRE(session);
+    video = sdpVideo(*session, error);
+    REQUIRE(video);
+    CHECK_FALSE(video->format.color.colorimetry);
+    CHECK(video->format.color.transfer == TransferCharacteristic::Pq);
+}

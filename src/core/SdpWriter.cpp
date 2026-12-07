@@ -1,5 +1,7 @@
 #include "core/SdpWriter.h"
 
+#include "core/TestSignal.h"
+
 #include <sstream>
 
 namespace st2110 {
@@ -71,11 +73,13 @@ std::string flowToSdp(const FlowConfig& f, const std::string& sourceIp) {
         }
         if (f.video) {
             const auto& v = f.video->format;
-            const bool rgb = v.pixel.sampling == Sampling::Rgb;
+            const ColorInfo color = testSignalColor(v.pixel.sampling);
             s << "a=rtpmap:" << pt << " raw/90000\r\n";
             s << "a=fmtp:" << pt << " sampling=" << v.pixel.sdpSampling() << "; width=" << v.width
               << "; height=" << v.height << "; exactframerate=" << exactRate(v) << "; depth=" << v.pixel.depth
-              << "; TCS=SDR; colorimetry=BT709; RANGE=" << (rgb ? "FULL" : "NARROW")
+              << "; TCS=" << transferName(color.effectiveTransfer())
+              << "; colorimetry=" << colorimetryName(color.effectiveColorimetry())
+              << "; RANGE=" << rangeName(color.effectiveRange())
               << "; PM=" << (f.video->packing == Packing::Bpm ? "2110BPM" : "2110GPM")
               << "; SSN=ST2110-20:2017; TP=2110TPN" << (v.interlaced ? "; interlace" : "") << "\r\n";
         } else if (f.audio) {
@@ -92,11 +96,14 @@ std::string flowToSdp(const FlowConfig& f, const std::string& sourceIp) {
                  "DID_SDID={0x61,0x01}\r\n";
         } else if (f.jxs) {
             const auto& v = f.jxs->format;
+            const ColorInfo color = testSignalColor(Sampling::Ycbcr422);
             s << "a=rtpmap:" << pt << " jxsv/90000\r\n";
             s << "a=fmtp:" << pt << " packetmode=" << static_cast<int>(f.jxs->packetization)
               << "; sampling=YCbCr-4:2:2; width=" << v.width << "; height=" << v.height
               << "; exactframerate=" << exactRate(v) << "; depth=" << v.pixel.depth
-              << "; TCS=SDR; colorimetry=BT709; RANGE=NARROW; TP=2110TPNL; SSN=ST2110-22:2019"
+              << "; TCS=" << transferName(color.effectiveTransfer())
+              << "; colorimetry=" << colorimetryName(color.effectiveColorimetry())
+              << "; RANGE=" << rangeName(color.effectiveRange()) << "; TP=2110TPNL; SSN=ST2110-22:2019"
               << (v.interlaced ? "; interlace" : "") << "\r\n";
         } else {
             s << "a=rtpmap:" << pt << " SMPTE2022-6/27000000\r\n";

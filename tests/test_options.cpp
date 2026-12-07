@@ -108,6 +108,20 @@ TEST_CASE("Mehrere Flows mit Schlüssel-Wert-Angaben") {
     CHECK(o.maxFlows == 4);
 }
 
+TEST_CASE("Flow-Angabe: Farbangaben, auch vor format") {
+    FlowConfig f;
+    std::string error;
+    REQUIRE(parseFlowSpec(
+        Media::Video, "239.1.1.1:20000,colorimetry=BT2100,tcs=PQ,range=FULL,format=3840x2160p50", f, error));
+    CHECK(f.video->format.color.name() == "BT2100 PQ FULL");
+    CHECK(f.video->format.width == 3840);
+    REQUIRE(parseFlowSpec(Media::Jxs, "239.1.1.2:20000,colorimetry=bt2020,format=1920x1080p50", f, error));
+    CHECK(f.jxs->format.color.colorimetry == Colorimetry::Bt2020);
+    CHECK_FALSE(parseFlowSpec(Media::Video, "239.1.1.1:20000,colorimetry=BT2099", f, error));
+    CHECK_FALSE(parseFlowSpec(Media::Video, "239.1.1.1:20000,range=LIMITED", f, error));
+    CHECK_FALSE(parseFlowSpec(Media::Audio, "239.1.1.1:30000,tcs=SDR", f, error));
+}
+
 TEST_CASE("Flow-Angabe: Fehler werden benannt") {
     FlowConfig f;
     std::string error;

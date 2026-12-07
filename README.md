@@ -147,6 +147,12 @@ erzeugt der Messplatz selbst als Pixelgruppen (für 4:2:2 10 Bit bitgleich zum b
 bisher über `st20p_tx`, alle anderen Formate und GPM über `st20_tx` (Frame-Ebene); 4:2:0 nur progressiv. Noch nicht auf Hardware
 geprüft (ADR 0009).
 
+**Kolorimetrie:** Video- und JPEG-XS-Flows übernehmen `colorimetry`, `TCS` und `RANGE` aus der SDP; in `--video`/`--jxs` und in der
+Oberfläche als `colorimetry=BT601|BT709|BT2020|BT2100|…`, `tcs=SDR|PQ|HLG|…` und `range=NARROW|FULLPROTECT|FULL`. Fehlen `TCS` oder
+`RANGE`, gelten nach ST 2110-20 SDR und NARROW; fehlt `colorimetry`, nimmt der Messplatz BT709 an und zeigt das als Annahme
+(Snapshot `video.color` bzw. `jxs.color`). Unbekannte Werte in einer SDP gelten als nicht angegeben. Der Testsender sendet BT709 SDR
+(YCbCr NARROW, RGB FULL) und lehnt andere Angaben ab. Grundlage für Waveform und Vektorskop (ADR 0012, Schritt 1).
+
 **NMOS (IS-04/IS-05, ohne Registry):** `--nmos 0.0.0.0:8091` startet eine Node API (v1.3) und eine Connection API (v1.1) und kündigt den Knoten per mDNS
 (`_nmos-node._tcp`) an; `--nmos-address` und `--nmos-label` passen Adresse und Namen an. Die Testsender erscheinen als Sender (Starten, Stoppen, Ziel ändern per
 `staged`/`active`, SDP unter `transportfile`), dazu gibt es je Flow-Art zwei Empfänger („Messplätze“): Aktivieren mit SDP oder Adresse legt einen überwachten Flow an,

@@ -171,6 +171,20 @@ TEST_CASE("Testsender: Prüfungen beim Anlegen und Ändern") {
     CHECK_FALSE(sender.start("t9", error));
 }
 
+TEST_CASE("Testsender: Farbangaben folgen dem Testsignal") {
+    FakeBackend backend;
+    TestSender sender(backend, 4, "p", "ip");
+    std::string id, error;
+    CHECK_FALSE(sender.add(videoFlow("239.211.0.1:20000,colorimetry=BT2020"), false, id, error));
+    CHECK(error.find("BT709 SDR NARROW") != std::string::npos);
+    CHECK_FALSE(sender.add(videoFlow("239.211.0.1:20000,sampling=RGB,range=NARROW"), false, id, error));
+    CHECK(error.find("BT709 SDR FULL") != std::string::npos);
+    REQUIRE(sender.add(videoFlow("239.211.0.1:20000,sampling=RGB,colorimetry=BT709,range=FULL"), false, id,
+                       error));
+    const std::string sdp = sender.sdp(id, error);
+    CHECK(sdp.find("TCS=SDR; colorimetry=BT709; RANGE=FULL;") != std::string::npos);
+}
+
 TEST_CASE("Testsender: Ändern nur im gestoppten Zustand") {
     FakeBackend backend;
     TestSender sender(backend, 4, "p", "ip");
@@ -338,6 +352,8 @@ TEST_CASE("SDP des Testsenders: Rückweg über flowsFromSdp für Video, Ton, ANC
     CHECK(back[0].video->format.name() == "1920x1080i50 YCbCr-4:2:2 12 Bit");
     CHECK(back[0].video->packing == Packing::Gpm);
     CHECK(back[0].video->payloadType == 112);
+    CHECK(back[0].video->format.color.name() == "BT709 SDR NARROW");
+    CHECK(back[0].video->format.color.colorimetryGiven());
 
     FlowConfig audio;
     REQUIRE(parseFlowSpec(Media::Audio, "239.211.1.1:30000,format=L24/48000/8,ptime=0.125", audio, error));

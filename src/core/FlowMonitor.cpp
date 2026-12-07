@@ -15,6 +15,18 @@ constexpr size_t kSeriesCapacity = 12000; // 50 Hz x 240 s
 constexpr size_t kMaxSeriesPoints = 1200;
 constexpr size_t kMaxProfilePoints = 2000;
 
+// Farbangaben aus SDP bzw. Flow-Angabe: geltende Werte und ob colorimetry angegeben war (sonst BT709
+// angenommen).
+json colorToJson(const ColorInfo& c) {
+    return json{{"colorimetry", colorimetryName(c.effectiveColorimetry())},
+                {"tcs", transferName(c.effectiveTransfer())},
+                {"range", rangeName(c.effectiveRange())},
+                {"colorimetryGiven", c.colorimetryGiven()},
+                {"tcsGiven", c.transfer.has_value()},
+                {"rangeGiven", c.range.has_value()},
+                {"name", c.name()}};
+}
+
 json flowToJson(const FlowAddress& f) {
     return flowAddressToJson(f);
 }
@@ -588,6 +600,7 @@ json FlowMonitor::videoSnapshot(const SnapshotData& d, double windowSec) const {
                                      {"pgroupPixels", pf.pgroupPixels()},
                                      {"bytesPerPixel", pf.bytesPerPixel()},
                                      {"previewSupported", pf.isDefault()}}},
+                {"color", colorToJson(v.format.color)},
                 {"packing", packingName(v.packing)},
                 {"payloadType", v.payloadType},
                 {"flows", flows},
@@ -679,6 +692,7 @@ json FlowMonitor::jxsSnapshot(const SnapshotData& d, double windowSec) const {
     out["flows"] = flows;
     out["format"] = out.contains("format") && !out["format"].is_null() ? out["format"] : json(nullptr);
     out["flowFormat"] = a.format.name();
+    out["color"] = colorToJson(a.format.color);
     out["previewSupported"] = previewSupported_.load();
     return out;
 }

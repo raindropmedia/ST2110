@@ -91,6 +91,15 @@
             <label data-kind="video">Packmodus
               <select name="packing"><option value="BPM" selected>BPM (Block)</option><option value="GPM">GPM (allgemein)</option><option value="GPM_SL">GPM_SL (eine Zeile je Paket)</option></select>
             </label>
+            <label data-kind="video jxs">Farbraum (colorimetry)
+              <select name="colorimetry"><option value="" selected>keine Angabe (BT709 angenommen)</option><option value="BT601">BT601</option><option value="BT709">BT709</option><option value="BT2020">BT2020</option><option value="BT2100">BT2100</option><option value="ST2065-1">ST2065-1</option><option value="ST2065-3">ST2065-3</option><option value="XYZ">XYZ</option><option value="UNSPECIFIED">UNSPECIFIED</option></select>
+            </label>
+            <label data-kind="video jxs">Kennlinie (TCS)
+              <select name="tcs"><option value="" selected>keine Angabe (SDR)</option><option value="SDR">SDR</option><option value="PQ">PQ</option><option value="HLG">HLG</option><option value="LINEAR">LINEAR</option><option value="BT2100LINPQ">BT2100LINPQ</option><option value="BT2100LINHLG">BT2100LINHLG</option><option value="ST2065-1">ST2065-1</option><option value="ST428-1">ST428-1</option><option value="DENSITY">DENSITY</option><option value="ST2115LOGS3">ST2115LOGS3</option><option value="UNSPECIFIED">UNSPECIFIED</option></select>
+            </label>
+            <label data-kind="video jxs">Wertebereich (RANGE)
+              <select name="range"><option value="" selected>keine Angabe (NARROW)</option><option value="NARROW">NARROW</option><option value="FULLPROTECT">FULLPROTECT</option><option value="FULL">FULL</option></select>
+            </label>
             <label data-kind="audio" hidden>Kodierung <input name="audioFormat" list="audioFormats" value="L24/48000/2"></label>
             <label data-kind="audio" hidden>Paketzeit
               <select name="ptime"><option value="0.125">125 µs</option><option value="0.25">250 µs</option><option value="0.333">333 µs</option><option value="1" selected>1 ms</option><option value="4">4 ms</option></select>

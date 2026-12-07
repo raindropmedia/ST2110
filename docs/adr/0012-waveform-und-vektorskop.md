@@ -1,6 +1,6 @@
 # ADR 0012: Waveform, Vektorskop und Pegelprüfung aus den Originalwerten
 
-- Status: vorgeschlagen (Entwurf, noch nichts umgesetzt oder gemessen)
+- Status: vorgeschlagen (Entwurf; Schritt 1 umgesetzt: Kolorimetrie aus dem SDP, `src/core/Colorimetry`)
 - Datum: 2026-12-07
 
 ## Kontext

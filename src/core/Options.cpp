@@ -268,6 +268,27 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             if (ok) {
                 jxs.packetization = static_cast<uint8_t>(m);
             }
+        } else if (key == "colorimetry" && (media == Media::Video || media == Media::Jxs)) {
+            auto c = parseColorimetry(value);
+            ok = c.has_value();
+            if (ok) {
+                video.format.color.colorimetry = c;
+                jxs.format.color.colorimetry = c;
+            }
+        } else if (key == "tcs" && (media == Media::Video || media == Media::Jxs)) {
+            auto t = parseTransfer(value);
+            ok = t.has_value();
+            if (ok) {
+                video.format.color.transfer = t;
+                jxs.format.color.transfer = t;
+            }
+        } else if (key == "range" && (media == Media::Video || media == Media::Jxs)) {
+            auto r = parseRange(value);
+            ok = r.has_value();
+            if (ok) {
+                video.format.color.range = r;
+                jxs.format.color.range = r;
+            }
         } else if (key == "sampling" && media == Media::Video) {
             auto s = parseSampling(value);
             ok = s.has_value();
@@ -290,11 +311,16 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
             auto f = parseVideoFormat(value);
             ok = f.has_value();
             if (ok) {
-                const PixelFormat pixel = video.format.pixel; // sampling/depth stehen schon in der Angabe
+                // sampling/depth und Farbangaben können schon in der Angabe stehen
+                const PixelFormat pixel = video.format.pixel;
+                const ColorInfo videoColor = video.format.color;
+                const ColorInfo jxsColor = jxs.format.color;
                 video.format = *f;
                 video.format.pixel = pixel;
+                video.format.color = videoColor;
                 anc.format = *f;
                 jxs.format = *f;
+                jxs.format.color = jxsColor;
             }
         } else if (key == "format" && media == Media::Audio) {
             ok = parseAudioEncoding(value, audio.format);
@@ -457,6 +483,7 @@ std::vector<FlowConfig> flowsFromSdp(const std::string& sdpText, std::vector<std
                 continue;
             }
             jxs.packetization = value("packetmode") == "1" ? 1 : 0;
+            jxs.format.color = sdpColorInfo(*p);
             flow.jxs = jxs;
             flow.label = mediaCount > 1 ? name + " JPEG XS" : name;
         } else if (p->type == "video" && (encoding == "smpte2022-6" || encoding == "smpte2022-6-fec")) {

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "core/Colorimetry.h"
 #include "core/PixelFormat.h"
 
 #include <cstddef>
@@ -14,6 +15,10 @@ struct Ycbcr10 {
     uint16_t cb = 512;
     uint16_t cr = 512;
 };
+
+// Farbangaben der Testsignale (Testbild, JPEG-XS-Testsender): BT.709, SDR; YCbCr im begrenzten, RGB im vollen
+// Bereich. Der Testsender beschreibt damit seine SDP und lehnt andere Angaben ab.
+ColorInfo testSignalColor(Sampling sampling);
 
 // RGB (8 Bit, voller Bereich) nach YCbCr 10 Bit, BT.709, begrenzter Bereich.
 Ycbcr10 rgbToYcbcr709(uint8_t r, uint8_t g, uint8_t b);

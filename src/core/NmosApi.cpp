@@ -2,6 +2,7 @@
 
 #include "core/FrameRate.h"
 #include "core/SdpWriter.h"
+#include "core/TestSignal.h"
 #include "core/Uuid.h"
 
 #include <algorithm>
@@ -362,8 +363,10 @@ json NmosApi::flowsJson() {
             j["frame_width"] = v.width;
             j["frame_height"] = v.height;
             j["interlace_mode"] = v.interlaced ? "interlaced_tff" : "progressive";
-            j["colorspace"] = v.pixel.sampling == Sampling::Rgb ? "BT709" : "BT709";
-            j["transfer_characteristic"] = "SDR";
+            // Die Sender sind Testsender; ihre Farbangaben folgen dem Testsignal (wie in der SDP).
+            const ColorInfo color = testSignalColor(f.jxs ? Sampling::Ycbcr422 : v.pixel.sampling);
+            j["colorspace"] = colorimetryName(color.effectiveColorimetry());
+            j["transfer_characteristic"] = transferName(color.effectiveTransfer());
             if (f.jxs) {
                 j["media_type"] = "video/jxsv";
             } else {

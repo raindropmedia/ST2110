@@ -126,13 +126,13 @@ struct FlowConfig {
 };
 
 // Beschreibung eines Flows wie auf der Kommandozeile: "ip:port[,schlüssel=wert…]".
-// Video: red, format, sampling (YCbCr-4:2:2 …, RGB), depth (8, 10, 12, 16), packing (BPM, GPM, GPM_SL), pt,
-// source, red-source, name. Ton: red, format (L24/48000/2), ptime, pt, source,
-// red-source, name. Zusatzdaten (ST 2110-40): red, format (nur Bildrate und Zeilensprung zählen, z. B.
-// 1920x1080p50), pt, source, red-source, name. ST 2022-6: red, pt, source, red-source, name. JPEG XS (ST
-// 2110-22): red, format (Auflösung, Rate), pt, source, red-source, name; beim Testsender zusätzlich bpp (Bit
-// je Pixel, z. B. 3 oder 5/2) und packetization (0). Liefert false und eine Fehlermeldung bei ungültigen
-// Angaben.
+// Video: red, format, sampling (YCbCr-4:2:2 …, RGB), depth (8, 10, 12, 16), packing (BPM, GPM, GPM_SL),
+// colorimetry (BT709, BT2020 …), tcs (SDR, PQ, HLG …), range (NARROW, FULLPROTECT, FULL), pt, source,
+// red-source, name. Ton: red, format (L24/48000/2), ptime, pt, source, red-source, name. Zusatzdaten (ST
+// 2110-40): red, format (nur Bildrate und Zeilensprung zählen, z. B. 1920x1080p50), pt, source, red-source,
+// name. ST 2022-6: red, pt, source, red-source, name. JPEG XS (ST 2110-22): red, format (Auflösung, Rate),
+// colorimetry, tcs, range, pt, source, red-source, name; beim Testsender zusätzlich bpp (Bit je Pixel, z. B.
+// 3 oder 5/2) und packetization (0). Liefert false und eine Fehlermeldung bei ungültigen Angaben.
 bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::string& error);
 // Alle Video- und Tonmedien einer SDP-Beschreibung (DUP-Gruppen ergeben P und R).
 std::vector<FlowConfig> flowsFromSdp(const std::string& sdpText, std::vector<std::string>& errors);

@@ -206,6 +206,8 @@ TEST_CASE("JPEG XS: Flow-Angabe, SDP und Überwachung im Hub") {
     CHECK(flows[0].jxs->payloadType == 112);
     CHECK(flows[0].jxs->format.width == 1920);
     CHECK(flows[0].jxs->format.rate == FrameRate::P50);
+    CHECK(flows[0].jxs->format.color.colorimetry == Colorimetry::Bt709);
+    CHECK(flows[0].jxs->format.color.range == SignalRange::Narrow);
 
     HubConfig c;
     c.demo = true;
@@ -221,6 +223,8 @@ TEST_CASE("JPEG XS: Flow-Angabe, SDP und Überwachung im Hub") {
     CHECK(snap["flow"]["kind"] == "jxs");
     CHECK(snap["flow"]["jxs"]["packets"] == 1);
     CHECK(snap["flow"]["jxs"]["format"]["profile"] == "Main 422.10");
+    CHECK(snap["flow"]["jxs"]["color"]["name"] == "BT709 SDR NARROW");
+    CHECK(snap["flow"]["jxs"]["color"]["colorimetryGiven"] == false);
     CHECK(snap["flow"].contains("system10"));
     CHECK(snap["flows"][0]["verdict"]["P"].is_string());
 }

@@ -254,6 +254,14 @@ std::optional<SdpVideo> sdpVideo(const SdpSession& session, std::string& error) 
     return sdpVideoFrom(*p, r, error);
 }
 
+ColorInfo sdpColorInfo(const SdpMedia& media) {
+    ColorInfo c;
+    c.colorimetry = parseColorimetry(fmtpValue(media, "colorimetry"));
+    c.transfer = parseTransfer(fmtpValue(media, "tcs"));
+    c.range = parseRange(fmtpValue(media, "range"));
+    return c;
+}
+
 SdpFlow sdpFlowOf(const SdpMedia& media) {
     return toFlow(media);
 }
@@ -288,6 +296,7 @@ std::optional<SdpVideo> sdpVideoFrom(const SdpMedia& media, const SdpMedia* redu
         return std::nullopt;
     }
     v.format.pixel = PixelFormat{*parsedSampling, depthValue};
+    v.format.color = sdpColorInfo(*p);
     if (const auto pm = parsePacking(fmtpValue(*p, "pm"))) {
         v.packing = *pm;
     }

@@ -502,7 +502,7 @@
       ['RTP-Offset / Δ', `${fmt(f.rtpOffset, 0)} / ${fmt(f.rtpTsDelta, 0)}`], ['Pakete', fmt(f.packets, 0)],
     ] : [['Status', 'noch kein Bild']]);
     kv($('videoParams'), [
-      ['Format', s.video.format], ['Payload-Typ', s.video.payloadType],
+      ['Format', s.video.format], ['Farbe', colorText(s.video.color)], ['Payload-Typ', s.video.payloadType],
       ['Strom P', flowText(s.video.flows.P)], ['Strom R', s.video.flows.R ? flowText(s.video.flows.R) : null],
       ['Pakete je Bild', params ? fmt(params.packetsPerFrame, 0) : null],
       ['TRS', params ? fmt(params.trsNs / 1000, 4) + ' µs' : null],
@@ -525,6 +525,13 @@
     $('videoCauses').innerHTML = causes.length
       ? causes.map(([c, n]) => `<tr><td>${esc(c)}</td><td>${fmt(n, 0)}</td></tr>`).join('')
       : '<tr><td class="empty">keine</td><td></td></tr>';
+  }
+
+  // Farbangaben aus SDP bzw. Flow-Angabe; ohne colorimetry gilt BT709 als Annahme.
+  function colorText(c) {
+    if (!c) return null;
+    const text = `${c.colorimetry} · ${c.tcs} · ${c.range}`;
+    return c.colorimetryGiven ? text : `${text} (BT709 angenommen, colorimetry fehlt)`;
   }
 
   function flowText(f) {
@@ -1175,6 +1182,7 @@
     ]));
     const f = j.format;
     kv($('jxsFormat'), f ? [
+      ['Farbe (SDP)', colorText(j.color)],
       ['Profil (Ppih)', `${f.profile || 'unbekannt'} · ${f.ppih}`],
       ['Level (Plev)', `${[f.level, f.sublevel].filter(Boolean).join(', ') || 'unbekannt'} · ${f.plev}`],
       ['Bildgröße', `${f.width} × ${f.height}`],
@@ -1183,7 +1191,7 @@
       ['Zerlegung waagerecht / senkrecht', `${f.decompositionH} / ${f.decompositionV}`],
       ['Verlustfrei', f.lossless ? 'ja' : 'nein'], ['Raw-Modus je Paket', f.rawMode ? 'ja' : 'nein'],
       ['Codestream (Lcod)', f.codestreamBytes ? fmt(f.codestreamBytes, 0) + ' Byte' : null],
-    ] : [['Status', 'noch kein Codestream-Kopf (erstes Paket eines Bildes)']]);
+    ] : [['Farbe (SDP)', colorText(j.color)], ['Status', 'noch kein Codestream-Kopf (erstes Paket eines Bildes)']]);
     const m = j.mode;
     kv($('jxsMode'), [
       ['Paketierung (K)', m ? m.packetization : null],
@@ -1513,8 +1521,13 @@
     if (f.red.value.trim()) spec.push('red=' + f.red.value.trim());
     if (f.source.value.trim()) spec.push('source=' + f.source.value.trim());
     if (f.redSource.value.trim()) spec.push('red-source=' + f.redSource.value.trim());
-    if (kind === 'video' || kind === 'anc') spec.push('format=' + f.videoFormat.value.trim());
+    if (kind === 'video' || kind === 'anc' || kind === 'jxs') spec.push('format=' + f.videoFormat.value.trim());
     if (kind === 'video') spec.push('sampling=' + f.sampling.value, 'depth=' + f.depth.value, 'packing=' + f.packing.value);
+    if (kind === 'video' || kind === 'jxs') {
+      if (f.colorimetry.value) spec.push('colorimetry=' + f.colorimetry.value);
+      if (f.tcs.value) spec.push('tcs=' + f.tcs.value);
+      if (f.range.value) spec.push('range=' + f.range.value);
+    }
     if (kind === 'audio') { spec.push('format=' + f.audioFormat.value.trim()); spec.push('ptime=' + f.ptime.value); }
     if (f.pt.value) spec.push('pt=' + f.pt.value);
     if (f.name.value.trim()) spec.push('name=' + f.name.value.trim().replace(/,/g, ' '));

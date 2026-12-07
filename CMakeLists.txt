@@ -33,6 +33,7 @@ add_library(st2110_core STATIC
     src/core/RegistryDirectory.cpp
     src/core/NetworkInfo.cpp
     src/core/PacketParser.cpp
+    src/core/Colorimetry.cpp
     src/core/PixelFormat.cpp
     src/core/Preview.cpp
     src/core/Options.cpp

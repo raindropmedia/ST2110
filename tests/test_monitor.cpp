@@ -231,6 +231,25 @@ TEST_CASE("Flow: Zähler melden Verluste, Zurücksetzen leert") {
     CHECK(snap["flows"][0]["lost"] == 2);
 }
 
+TEST_CASE("Flow: Snapshot nennt die Farbangaben") {
+    HubConfig c = demoHub();
+    MonitorHub hub(c);
+    FlowConfig f;
+    std::string error;
+    REQUIRE(parseFlowSpec(Media::Video, "239.0.0.5:20000,colorimetry=BT2020,tcs=HLG", f, error));
+    REQUIRE(hub.addFlow(f, error));
+    REQUIRE(hub.addFlow(videoFlow(false), error));
+    auto color = hub.snapshot("v1")["flow"]["video"]["color"];
+    CHECK(color["colorimetry"] == "BT2020");
+    CHECK(color["tcs"] == "HLG");
+    CHECK(color["range"] == "NARROW");
+    CHECK(color["colorimetryGiven"] == true);
+    CHECK(color["rangeGiven"] == false);
+    color = hub.snapshot("v2")["flow"]["video"]["color"];
+    CHECK(color["name"] == "BT709 SDR NARROW");
+    CHECK(color["colorimetryGiven"] == false);
+}
+
 TEST_CASE("Hub: Snapshot ohne Auswahl zeigt den ersten Flow, unbekannte ID keinen") {
     MonitorHub hub(demoHub());
     std::string error;

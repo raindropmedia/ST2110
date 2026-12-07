@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/AudioFormat.h"
+#include "core/Colorimetry.h"
 #include "core/FrameRate.h"
 #include "core/PixelFormat.h"
 
@@ -44,6 +45,7 @@ struct VideoFormat {
     FrameRate rate = FrameRate::P50;
     bool interlaced = false;
     PixelFormat pixel;        // Abtastung und Tiefe; Vorgabe YCbCr 4:2:2, 10 Bit
+    ColorInfo color;          // colorimetry, TCS, RANGE aus dem SDP (leer = nicht angegeben)
     std::string name() const; // "1920x1080p50", bei anderem Pixelformat mit Zusatz " RGB 12 Bit"
 };
 
@@ -76,6 +78,9 @@ struct SdpAudio {
 // Liefert nichts, wenn das Medium fehlt; Fehler im Medium landen in error.
 std::optional<SdpVideo> sdpVideo(const SdpSession& session, std::string& error);
 std::optional<SdpAudio> sdpAudio(const SdpSession& session, std::string& error);
+
+// Farbangaben aus a=fmtp (colorimetry, TCS, RANGE). Unbekannte Werte gelten als nicht angegeben.
+ColorInfo sdpColorInfo(const SdpMedia& media);
 
 // Ziel eines Mediums (Adresse, Port, Quelle) für Medien ohne eigene Umwandlung (ANC, ST 2022-6).
 SdpFlow sdpFlowOf(const SdpMedia& media);

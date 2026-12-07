@@ -2,6 +2,7 @@
 
 #include "core/FrameRate.h"
 #include "core/SdpWriter.h"
+#include "core/TestSignal.h"
 
 #include <algorithm>
 
@@ -72,6 +73,20 @@ bool TestSender::validate(const FlowConfig& flow, const std::string& ignoreId, s
     if (flow.video && flow.video->format.pixel.sampling == Sampling::Ycbcr420 &&
         flow.video->format.interlaced) {
         errors.push_back("Das Testbild für YCbCr 4:2:0 gibt es nur progressiv (kein Zeilensprung).");
+    }
+    // Leere Angaben übernimmt der Sender vom Testsignal; abweichende würden die SDP falsch machen.
+    const auto colorMatches = [](const ColorInfo& c, const ColorInfo& signal) {
+        return (!c.colorimetry || c.colorimetry == signal.colorimetry) &&
+               (!c.transfer || c.transfer == signal.transfer) && (!c.range || c.range == signal.range);
+    };
+    if (flow.video &&
+        !colorMatches(flow.video->format.color, testSignalColor(flow.video->format.pixel.sampling))) {
+        errors.push_back("Das Testbild ist " + testSignalColor(flow.video->format.pixel.sampling).name() +
+                         "; andere Angaben für colorimetry, tcs oder range sind nicht möglich.");
+    }
+    if (flow.jxs && !colorMatches(flow.jxs->format.color, testSignalColor(Sampling::Ycbcr422))) {
+        errors.push_back("Das Testbild ist " + testSignalColor(Sampling::Ycbcr422).name() +
+                         "; andere Angaben für colorimetry, tcs oder range sind nicht möglich.");
     }
     if (flow.jxs) {
         if (flow.jxs->packetization != 0) {

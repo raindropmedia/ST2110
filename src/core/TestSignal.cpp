@@ -36,6 +36,14 @@ std::vector<uint8_t> packLine(const uint8_t* rgb, uint32_t width) {
 
 } // namespace
 
+ColorInfo testSignalColor(Sampling sampling) {
+    ColorInfo c;
+    c.colorimetry = Colorimetry::Bt709;
+    c.transfer = TransferCharacteristic::Sdr;
+    c.range = sampling == Sampling::Rgb ? SignalRange::Full : SignalRange::Narrow;
+    return c;
+}
+
 Ycbcr10 rgbToYcbcr709(uint8_t r, uint8_t g, uint8_t b) {
     const double rn = r / 255.0;
     const double gn = g / 255.0;
