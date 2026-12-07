@@ -18,6 +18,7 @@ add_executable(st2110_tests
     test_timing_stats.cpp
     test_test_sender.cpp
     test_test_signal.cpp
+    test_video_scope.cpp
     test_video_timing.cpp
     ../src/demo/DemoSystemProbe.cpp
 )

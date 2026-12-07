@@ -1,6 +1,7 @@
 # ADR 0013: Waveform, Vektorskop und Pegelprüfung aus den Originalwerten
 
-- Status: vorgeschlagen (Entwurf; Schritt 1 umgesetzt: Kolorimetrie aus dem SDP, `src/core/Colorimetry`)
+- Status: vorgeschlagen (Entwurf; umgesetzt: Schritt 1 Kolorimetrie aus dem SDP, `src/core/Colorimetry`; Schritt 2
+  Kern `src/core/VideoScope` mit Tests)
 - Datum: 2026-12-07
 
 ## Kontext
@@ -36,21 +37,27 @@ Ausgangslage im Code:
 
 ### Kern ohne MTL (`src/core/`)
 
-- Neue Klasse `VideoScope` (Namensvorschlag), ohne MTL testbar, mit zwei Eingängen wie die Vorschau: RFC-4175-Rahmen
-  und planare Ebenen (16-Bit-Wörter, für JPEG XS und spätere Leser weiterer Pixelformate).
+- `analyzeScope` in `src/core/VideoScope`, ohne MTL testbar. Eingänge: RFC-4175-Rahmen (4:2:2, 10 Bit), planare Ebenen
+  (16-Bit-Wörter: Y'CbCr 4:2:2 und 4:4:4, R'G'B', 8 … 16 Bit; für JPEG XS und spätere Leser weiterer Pixelformate)
+  sowie die NDI-Formate UYVY und BGRA (8 Bit). Alle Komponenten liegen auf einer gemeinsamen Skala (10-Bit-Codes im
+  begrenzten Bereich), Signale im vollen Bereich und andere Tiefen erscheinen dadurch auf demselben Raster.
+  Matrix: BT.601, BT.709, BT.2020 (auch für BT2100); andere Farbräume rechnen mit BT.709 und melden das.
 - Ergebnisse als 2D-Histogramme (Zähler je Bin), daraus ein Intensitätsbild mit 8 Bit (logarithmisch skaliert,
   damit Einzelpixel sichtbar bleiben, entsprechend dem Nachleuchten am Röhrengerät):
   - **Waveform:** Spalte × Pegel, z. B. 960 Spalten × 1024 Pegelstufen (volle 10-Bit-Auflösung; 12/16 Bit werden auf
     1024 Stufen abgebildet). Betriebsarten: Luma (Y'), YCbCr-Parade, RGB-Parade, RGB-Overlay. Optional
     **Zeilenwahl** (eine Zeile wie an der klassischen Waveform, Markierung in der Vorschau).
   - **Vektorskop:** Cb × Cr, z. B. 512 × 512 Bins, Verstärkung ×1 und ×5.
-- **Pegelprüfung** (Zähler je Bild, als Anteil und absolut):
-  - Luma außerhalb 64–940 und Chroma außerhalb 64–960 bei 10 Bit Narrow (Werte für andere Tiefen skaliert);
-  - belegte Sperrwerte (bei 10 Bit 0–3 und 1020–1023) als eigener Zähler;
-  - RGB-Gamut nach EBU R 103: Anteil der Pixel, deren R', G' oder B' außerhalb −5 % … 105 % liegen.
-- Test gegen Farbbalken (75 % und 100 %) aus `TestSignal`/`PixelPatternGenerator`: Die Punkte im Vektorskop
-  liegen in den Zielfeldern, die Waveform zeigt die erwarteten Treppenstufen, die Pegelprüfung meldet nichts; ein
-  Bild mit gezielt gesetzten unzulässigen Werten liefert genau deren Anzahl.
+- **Pegelprüfung** (`LevelStats`, Bildpunkte je Prüfung, über das ganze Bild unabhängig von der Zeilenwahl):
+  - NARROW: Luma außerhalb 64–940, Chroma außerhalb 64–960 bei 10 Bit (andere Tiefen skaliert), bei R'G'B' jede
+    Komponente außerhalb 64–940;
+  - NARROW und FULLPROTECT: belegte Sperrwerte (bei 10 Bit 0–3 und 1020–1023) als eigener Zähler;
+  - EBU R 103: R', G' oder B' außerhalb −5 % … 105 % (Gamut) und Y' außerhalb −1 % … 103 %; dazu kleinster und
+    größter Y'-Wert in %.
+- Tests (`tests/test_video_scope.cpp`): 75-%-Farbbalken für BT.709, BT.601 und BT.2020 gegen eine unabhängige
+  Rechnung in `double` (Vektorziele, Y'- und R'G'B'-Pegel), gezielte Grenzverletzungen mit genauer Anzahl, voller
+  Bereich und FULLPROTECT, Tiefen 8/10/12, gleiches Ergebnis aus RFC 4175, planar und UYVY, BGRA, Zeilenwahl,
+  Verstärkung, Darstellung.
 
 ### Zwei Betriebsarten
 
@@ -70,6 +77,20 @@ Ausgangslage im Code:
   verkleinert. Die Dauerprüfung bei JPEG XS ist wegen des Dekodieraufwands zunächst aus.
 - Weitere Pixelformate (4:2:0, 4:4:4, RGB, 8/12/16 Bit) brauchen einen Leser vom Transportformat in planare Ebenen;
   der `PixelPatternGenerator` (Gegenrichtung) dient als Vorlage und als Testquelle. Das ist ein eigener Schritt.
+
+### NDI (ADR 0012)
+
+- NDI liefert keine Pakete, sondern vom SDK dekodierte Bilder. Die Scopes zeigen deshalb das Bild **nach dem
+  NDI-Codec** (SpeedHQ bzw. NDI|HX), nicht das Transportsignal. Das ist dasselbe, was ein NDI-Messgerät sieht.
+- Eingänge: UYVY mit 8 Bit und BGRA (so bestellt der Empfänger, `NDIlib_recv_color_format_UYVY_BGRA`). Quellen mit
+  höherer Tiefe kommen damit auf 8 Bit gerundet an; ein Leser für die 16-Bit-Formate des SDK (P216/PA16) ist ein
+  späterer Schritt, ebenso die Frage, ob der Empfänger sie dafür bestellen soll (zu prüfen am echten SDK).
+- NDI hat keine SDP. Die Farbangaben folgen der Dokumentation des SDK: Y'CbCr bis 720 × 576 BT.601, bis 1920 × 1080
+  BT.709, darüber BT.2020 (`ndiColorInfo`). UYVY gilt als begrenzter Bereich (angenommen, nicht dokumentiert
+  gefunden), BGRA als voller Bereich. HDR-Angaben in den Metadaten des Senders werden noch nicht gelesen.
+- Der NDI-Empfänger läuft in einem eigenen Thread (kein Datenpfad wie bei MTL). Die Auswertung läuft dort auf
+  Anforderung; der Rahmen wird danach an das SDK zurückgegeben. Staut sich dadurch die Warteschlange des SDK, ist die
+  Auswertung in einen eigenen Thread mit Kopie zu verlegen.
 
 ### Web-Oberfläche
 
@@ -112,9 +133,22 @@ Ausgangslage im Code:
 
 ## Folgen
 
-- Der Rahmen bleibt länger beim Worker. Geschätzt (nicht gemessen) 5–15 ms je Bild 1080p und Betriebsart auf einem
-  Kern; zu messen wie in ADR 0006 (Demo, Release-Build), ebenso, ob `framebuff_cnt = 4` reicht, besonders bei UHD
-  und mehreren Flows. Möglicherweise ein eigener Worker-Thread je Flow oder eine Kopie des Rahmens.
+- Der Rahmen bleibt länger beim Worker. Gemessen am Kern (`-O2`, ein Kern, Cloud-Xeon 2,3 GHz; die Vorschau-Umrechnung
+  aus ADR 0006 braucht dort 7,5 ms gegen 7,4 ms auf dem Messrechner, die Maschinen sind also vergleichbar), Testbild
+  RFC 4175 4:2:2 10 Bit:
+
+  | Auswertung | 1920 × 1080 | 3840 × 2160 |
+  | --- | --- | --- |
+  | nur Pegelprüfung (Dauerprüfung) | 6,6 ms | 26 ms |
+  | Luma-Waveform und Vektorskop | 17 ms | 67 ms |
+  | alle sechs Waveforms und Vektorskop | 34 ms | 136 ms |
+  | Darstellung als Intensitätsbild | 1–4 ms | 1–4 ms |
+
+  Das Testbild besteht aus großen gleichfarbigen Flächen; echte Bilder verteilen die Zähler weiter und dürften beim
+  Sammeln langsamer sein. Die Umsetzung fasst je Chromapaar alles zusammen, was nicht von Y' abhängt (Matrix, Grenzen
+  für Y' aus dem RGB-Gamut), und prüft die Codes über Tabellen. Offen: ob `framebuff_cnt = 4` reicht, besonders
+  bei UHD (ein Rahmen bis rund 70 ms beim Worker) und mehreren Flows; sonst eigener Worker-Thread je Flow oder Kopie
+  des Rahmens. Die Oberfläche fordert immer nur die Komponenten der gezeigten Ansicht an.
 - Kolorimetrie aus dem SDP wird Voraussetzung; sie nützt auch der Vorschau (richtige Farben bei BT.2020/Full Range)
   und dem Testsender (SDP-Angaben).
 - HDR (PQ, HLG) bekommt zunächst nur die Code-Wert-Skala; eine Skala in cd/m² bzw. %-HLG ist ein späterer Schritt.
@@ -135,4 +169,4 @@ Ausgangslage im Code:
 4. Paraden, Overlay, Zeilenwahl.
 5. Dauerprüfung in Snapshot, Bericht und Ereignissen.
 6. MTL-Pfad, Messung des Aufwands auf der E830, Abgleich mit einem Referenzgerät.
-7. Leser für weitere Pixelformate, JPEG XS in voller Auflösung.
+7. Leser für weitere Pixelformate, JPEG XS in voller Auflösung, NDI mit 16 Bit (P216/PA16).
