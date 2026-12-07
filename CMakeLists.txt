@@ -28,6 +28,7 @@ add_library(st2110_core STATIC
     src/core/FlowMonitor.cpp
     src/core/FlowTable.cpp
     src/core/MonitorHub.cpp
+    src/core/NdiAnalyzer.cpp
     src/core/NmosApi.cpp
     src/core/NmosRegistrar.cpp
     src/core/RegistryDirectory.cpp
@@ -67,9 +68,11 @@ endif()
 
 add_executable(st2110-monitor
     src/app/main.cpp
+    src/demo/DemoNdiStream.cpp
     src/demo/DemoSource.cpp
     src/demo/DemoSystemProbe.cpp
     src/discovery/Discovery.cpp
+    src/ndi/NdiSource.cpp
     src/nmos/MdnsBrowser.cpp
     src/nmos/MdnsResponder.cpp
     src/nmos/NmosServer.cpp
@@ -91,6 +94,20 @@ if(MTL_FOUND)
     target_sources(st2110-monitor PRIVATE src/mtl/MtlSource.cpp)
     target_link_libraries(st2110-monitor PRIVATE PkgConfig::MTL)
     target_compile_definitions(st2110-monitor PRIVATE ST2110_WITH_MTL)
+    # NDI SDK 6 (optional): Header und Bibliothek aus NDI_SDK_DIR oder dem Systempfad
+    set(NDI_SDK_DIR "$ENV{NDI_SDK_DIR}" CACHE PATH "Ordner des NDI SDK 6 (enthält include/ und lib/)")
+    find_path(NDI_INCLUDE_DIR Processing.NDI.Lib.h
+        HINTS "${NDI_SDK_DIR}/include" /usr/local/include/ndi /usr/include/ndi /usr/local/include /usr/include)
+    find_library(NDI_LIBRARY NAMES ndi libndi.so.6
+        HINTS "${NDI_SDK_DIR}/lib/x86_64-linux-gnu" "${NDI_SDK_DIR}/lib" /usr/local/lib /usr/lib/x86_64-linux-gnu /usr/lib)
+    if(NDI_INCLUDE_DIR AND NDI_LIBRARY)
+        message(STATUS "NDI SDK gefunden: ${NDI_LIBRARY} (NDI-Empfang und -Testsender werden gebaut)")
+        target_compile_definitions(st2110-monitor PRIVATE ST2110_WITH_NDI)
+        target_include_directories(st2110-monitor SYSTEM PRIVATE "${NDI_INCLUDE_DIR}")
+        target_link_libraries(st2110-monitor PRIVATE "${NDI_LIBRARY}")
+    else()
+        message(STATUS "NDI SDK nicht gefunden (NDI_SDK_DIR setzen, scripts/install-ndi-sdk.sh): kein NDI")
+    endif()
     if(SVTJXS_FOUND)
         message(STATUS "SVT-JPEG-XS ${SVTJXS_VERSION} gefunden: JPEG-XS-Testsender wird gebaut")
         target_sources(st2110-monitor PRIVATE src/jxs/JxsEncoder.cpp src/jxs/JxsDecoder.cpp)

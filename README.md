@@ -161,6 +161,13 @@ Komponenten, Abtastung, Bittiefe, Zerlegung, verlustfrei. MTL hat für ST 2110-2
 es den **MTL-Patch 0004** (`notify_rtp_packet` an `st22_rx_ops`: RTP-Paket mit Ankunftszeit, `ST22_RX_PACKET_HOOK`). Das Urteil heißt „in Ordnung /
 Warnung / Fehler“ und beruht auf beobachteten Fehlern; ein narrow/wide-Urteil nach ST 2110-21 gibt es hier nicht. MTL empfängt nur die
 Codestream-Paketierung (K=0); Pakete der Slice-Paketierung werden gemessen, aber nicht zu Bildern zusammengesetzt. Ungeprüft auf Hardware (ADR 0010).
+**NDI (SDK 6, Verwaltungsnetz):** `--ndi "RECHNER (Kamera 1)"` überwacht eine NDI-Quelle, `--tx-ndi "Name[,format=…,channels=2,timecode=wall]"` sendet Testbild
+und Testton als NDI-Quelle; in der Oberfläche: Karte „NDI-Quellen im Netz“ (Überwachen mit einem Klick), Tab „NDI“ (Bildrate, Bildabstand, Zeitcode, Versatz/Jitter/Drift
+gegen den Sendezeitstempel, verworfene Bilder und Tonblöcke, Warteschlange, Verbindungen, Schnittstellenrate), Vorschau mit Ton. Die Messung liefert Werte der Anwendungsebene
+(das SDK gibt keine Pakete heraus), das Urteil beruht auf beobachteten Fehlern. Voraussetzung: das NDI SDK 6 von ndi.video (eigene Lizenz, nicht im Repository):
+Installer ausführen, dann `scripts/install-ndi-sdk.sh "<Pfad>/NDI SDK for Linux"` und neu bauen (`NDI SDK gefunden` in der cmake-Ausgabe); ohne SDK läuft alles andere unverändert.
+`--ndi-extra-ips a,b` fragt zusätzliche Adressen ab (andere Subnetze), `--no-ndi` schaltet NDI aus. **Ungeprüft gegen die echte Bibliothek** ([ADR 0012](docs/adr/0012-ndi.md)).
+
 **Vorschau für JPEG XS:** Der Tab „Vorschau“ zeigt auch JPEG-XS-Flows (Codestream wird mit dem Decoder von SVT-JPEG-XS dekodiert, bei kleiner Vorschau gleich in halber oder viertel Auflösung); ohne SVT-JPEG-XS im Programm erscheint ein Hinweis.
 **Testsender für JPEG XS:** `--tx-jxs <ip:port[,format=…,depth=8|10|12,bpp=3,pt=112]>` (Kompression als `bpp=3`, `bpp=5/2` oder Verhältnis `bpp=1:8`, bezogen auf unkomprimiertes 4:2:2) bzw. Art „Testbild JPEG XS“ in der Oberfläche kodiert das
 Testbild mit [SVT-JPEG-XS](https://github.com/OpenVisualCloud/SVT-JPEG-XS) (4:2:2, konstante Bitrate, Codestream-Paketierung) und sendet es über

@@ -6,6 +6,7 @@
 #ifdef ST2110_WITH_SVT_JPEGXS
 #include "jxs/JxsDecoder.h"
 #include "jxs/JxsEncoder.h"
+#include "ndi/NdiSource.h"
 #endif
 
 #include <algorithm>
@@ -1150,6 +1151,22 @@ struct MtlSource::Impl {
                 error = "Programm wird beendet.";
                 return nullptr;
             }
+            if (flow.ndi) { // NDI braucht weder MTL noch PTP
+                if (!impl_.ndi) {
+                    error =
+                        "NDI ist nicht verfügbar (Programm ohne NDI SDK, --no-ndi oder SDK nicht lauffähig).";
+                    impl_.hub.addEvent("error", "Testsender " + flow.label + ": " + error);
+                    return nullptr;
+                }
+                auto session = impl_.ndi->openSender(flow, error);
+                if (!session) {
+                    impl_.hub.addEvent("error", "Testsender " + flow.label + ": " + error);
+                    return nullptr;
+                }
+                impl_.hub.addEvent("info", "Testsender " + flow.label + " sendet als NDI-Quelle „" +
+                                               flow.ndi->source + "“ (" + flow.formatName() + ")");
+                return session;
+            }
             if (impl_.options.ptp) {
                 impl_.hub.addEvent("info",
                                    "Testsender " + flow.label +
@@ -1171,6 +1188,8 @@ struct MtlSource::Impl {
     };
     std::unique_ptr<TxOpener> txOpener;
     std::unique_ptr<TestSender> testSender;
+    // NDI (SDK): nach den Sendern deklariert, damit es nach ihnen zerstört wird (Sender brauchen das SDK)
+    std::unique_ptr<NdiSystem> ndi;
 
     Impl(const Options& o, MonitorHub& h) : options(o), hub(h) {}
 
@@ -1506,6 +1525,16 @@ std::unique_ptr<MtlSource> MtlSource::create(const Options& options, MonitorHub&
                              "(patches/mtl anwenden, siehe README).");
     }
     std::unique_ptr<MtlSource> source(new MtlSource(std::move(impl)));
+    // NDI (SDK 6): vor den Flows aus der Kommandozeile, damit auch NDI-Flows sofort laufen
+    if (options.ndi) {
+        std::string ndiError;
+        source->impl_->ndi = NdiSystem::create(hub, options.ndiExtraIps, ndiError);
+        if (!source->impl_->ndi) {
+            hub.addEvent("info", "NDI nicht verfügbar: " + ndiError);
+        }
+    } else {
+        hub.setNdiSources({}, false, "NDI ausgeschaltet (--no-ndi)");
+    }
     for (const auto& flow : options.flows) {
         std::string flowError;
         if (source->addFlow(flow, flowError).empty()) {
@@ -1541,6 +1570,18 @@ std::string MtlSource::addFlow(const FlowConfig& flow, std::string& error) {
     if (!monitor) {
         return {};
     }
+    if (flow.ndi) { // NDI: Empfänger des SDK, keine MTL-Sitzung
+        if (!impl_->ndi) {
+            error = "NDI ist nicht verfügbar (Programm ohne NDI SDK, --no-ndi oder SDK nicht lauffähig).";
+            impl_->hub.removeFlow(monitor->id());
+            return {};
+        }
+        if (!impl_->ndi->addReceiver(monitor, error)) {
+            impl_->hub.removeFlow(monitor->id());
+            return {};
+        }
+        return monitor->id();
+    }
     auto session = std::make_unique<FlowSession>();
     session->monitor = monitor;
     session->previewWorker = impl_->previewWorker.get();
@@ -1555,6 +1596,13 @@ std::string MtlSource::addFlow(const FlowConfig& flow, std::string& error) {
 }
 
 bool MtlSource::removeFlow(const std::string& id, std::string& error) {
+    if (auto monitor = impl_->hub.flow(id); monitor && monitor->config().ndi) {
+        if (impl_->ndi) {
+            impl_->ndi->removeReceiver(id);
+        }
+        impl_->hub.removeFlow(id);
+        return true;
+    }
     {
         std::lock_guard lock(impl_->mutex);
         auto& list = impl_->sessions;

@@ -163,6 +163,46 @@ bool convertPlanarToRgb(const uint16_t* y, const uint16_t* cb, const uint16_t* c
     return true;
 }
 
+bool convertNdiToRgb(const char* fourcc, const uint8_t* data, size_t stride, uint32_t width, uint32_t height,
+                     uint32_t maxWidth, PreviewImage& out) {
+    if (fourcc == nullptr || data == nullptr || width < 2 || height == 0 || maxWidth < 2) {
+        return false;
+    }
+    const std::string cc(fourcc, 4);
+    const bool uyvy = cc == "UYVY";
+    const bool bgra = cc == "BGRA" || cc == "BGRX";
+    if (!uyvy && !bgra) {
+        return false;
+    }
+    const size_t bytesPerPixel = uyvy ? 2 : 4;
+    if (stride < static_cast<size_t>(width) * bytesPerPixel) {
+        return false;
+    }
+    const uint32_t step = std::max<uint32_t>(1, (width + maxWidth - 1) / maxWidth);
+    out.width = (width + step - 1) / step;
+    out.height = (height + step - 1) / step;
+    out.rgb.assign(static_cast<size_t>(out.width) * out.height * 3, 0);
+    const ColorTables& t = tables();
+    for (uint32_t oy = 0; oy < out.height; ++oy) {
+        const uint8_t* line = data + static_cast<size_t>(std::min(height - 1, oy * step)) * stride;
+        uint8_t* dst = out.rgb.data() + static_cast<size_t>(oy) * out.width * 3;
+        for (uint32_t ox = 0; ox < out.width; ++ox, dst += 3) {
+            const uint32_t x = std::min(width - 1, ox * step);
+            if (uyvy) {
+                const uint8_t* g = line + static_cast<size_t>(x / 2) * 4; // Cb Y0 Cr Y1
+                const int y = (x % 2 == 0 ? g[1] : g[3]) << 2;
+                yuvToRgb(t, y, g[0] << 2, g[2] << 2, dst);
+            } else {
+                const uint8_t* p = line + static_cast<size_t>(x) * 4;
+                dst[0] = p[2];
+                dst[1] = p[1];
+                dst[2] = p[0];
+            }
+        }
+    }
+    return true;
+}
+
 void renderTestPattern(PreviewImage& out, uint32_t width, uint32_t height, double t, int variant,
                        bool glitch) {
     out.width = width;

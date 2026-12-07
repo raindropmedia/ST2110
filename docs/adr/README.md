@@ -17,3 +17,4 @@ Eine überholte Entscheidung wird nicht gelöscht, sondern auf „ersetzt durch 
 | [0009](0009-pixelformate-nach-st2110-20.md) | Alle Pixelformate von ST 2110-20 erkennen, überwachen, senden | angenommen |
 | [0010](0010-jpeg-xs-st2110-22.md) | JPEG XS (ST 2110-22) empfangen und messen, MTL-Patch 0004 | angenommen |
 | [0011](0011-nmos-is04-is05-ohne-registry.md) | NMOS IS-04 und IS-05 ohne Registry (Peer-to-Peer, mDNS) | angenommen |
+| [0012](0012-ndi.md) | NDI senden, empfangen und messen (NDI SDK 6, Verwaltungsnetz) | angenommen |

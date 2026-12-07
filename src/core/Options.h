@@ -76,7 +76,24 @@ struct JxsFlow {
     uint8_t packetization = 0;
 };
 
-enum class Media { Video, Audio, Anc, Hbrmt, Jxs };
+// NDI (Network Device Interface, NDI SDK 6): kein ST-2110-Strom, sondern eine Quelle bzw. ein Sender mit
+// Namen im Netz des Rechners (Kernel-Netzwerk, nicht DPDK). Empfang: source ist der NDI-Name ("RECHNER
+// (Kamera)"), url optional ("ip:port") für Quellen, die mDNS nicht erreicht. Testsender: source ist der Name
+// des Senders; Format, Ton und Zeitcode nur dort.
+struct NdiFlow {
+    FlowAddress primary; // ohne Bedeutung (Platzhalter, damit alle Flow-Arten gleich behandelt werden)
+    std::optional<FlowAddress> redundant; // immer leer
+    std::string source;
+    std::string url;
+    VideoFormat format; // nur Testsender: Auflösung, Bildrate (progressiv)
+    uint16_t audioChannels = 2;
+    uint32_t audioSampleRate = 48000;
+    // nur Testsender: Zeitcode aus der lokalen Uhr (100 ns seit 1970), damit der Empfänger Versatz und Jitter
+    // messen kann; sonst synthetisiert das SDK ihn
+    bool wallClockTimecode = true;
+};
+
+enum class Media { Video, Audio, Anc, Hbrmt, Jxs, Ndi };
 
 // Ein überwachter Flow: genau eines von video/audio/anc/hbrmt ist gesetzt.
 struct FlowConfig {
@@ -87,19 +104,22 @@ struct FlowConfig {
     std::optional<AncFlow> anc;
     std::optional<HbrmtFlow> hbrmt;
     std::optional<JxsFlow> jxs;
+    std::optional<NdiFlow> ndi;
 
     Media media() const {
         return video   ? Media::Video
                : audio ? Media::Audio
                : anc   ? Media::Anc
                : jxs   ? Media::Jxs
+               : ndi   ? Media::Ndi
                        : Media::Hbrmt;
     }
     // "video" | "audio" | "anc" | "hbrmt" (JSON-Schlüssel und Art in der Oberfläche)
     const char* kind() const;
     // Anzahl gesetzter Medien; gültig ist genau eines.
     int mediaCount() const {
-        return (video ? 1 : 0) + (audio ? 1 : 0) + (anc ? 1 : 0) + (hbrmt ? 1 : 0) + (jxs ? 1 : 0);
+        return (video ? 1 : 0) + (audio ? 1 : 0) + (anc ? 1 : 0) + (hbrmt ? 1 : 0) + (jxs ? 1 : 0) +
+               (ndi ? 1 : 0);
     }
     std::string formatName() const;
     const FlowAddress& primary() const {
@@ -107,6 +127,7 @@ struct FlowConfig {
                : audio ? audio->primary
                : anc   ? anc->primary
                : jxs   ? jxs->primary
+               : ndi   ? ndi->primary
                        : hbrmt->primary;
     }
     const std::optional<FlowAddress>& redundant() const {
@@ -114,6 +135,7 @@ struct FlowConfig {
                : audio ? audio->redundant
                : anc   ? anc->redundant
                : jxs   ? jxs->redundant
+               : ndi   ? ndi->redundant
                        : hbrmt->redundant;
     }
     uint8_t payloadType() const {
@@ -121,6 +143,7 @@ struct FlowConfig {
                : audio ? audio->payloadType
                : anc   ? anc->payloadType
                : jxs   ? jxs->payloadType
+               : ndi   ? uint8_t{0}
                        : hbrmt->payloadType;
     }
 };
@@ -130,9 +153,10 @@ struct FlowConfig {
 // source, red-source, name. Ton: red, format (L24/48000/2), ptime, pt, source,
 // red-source, name. Zusatzdaten (ST 2110-40): red, format (nur Bildrate und Zeilensprung zählen, z. B.
 // 1920x1080p50), pt, source, red-source, name. ST 2022-6: red, pt, source, red-source, name. JPEG XS (ST
-// 2110-22): red, format (Auflösung, Rate), pt, source, red-source, name; beim Testsender zusätzlich bpp (Bit
-// je Pixel, z. B. 3 oder 5/2) und packetization (0). Liefert false und eine Fehlermeldung bei ungültigen
-// Angaben.
+// 2110-22): red, format (Auflösung, Rate), pt, source, red-source, name; NDI:
+// "quellname[,url=ip:port][,name=…]", beim Testsender zusätzlich format, channels, samplerate, timecode
+// (wall|synth); JPEG-XS-Testsender zusätzlich bpp (Bit je Pixel, z. B. 3 oder 5/2) und packetization (0).
+// Liefert false und eine Fehlermeldung bei ungültigen Angaben.
 bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::string& error);
 // Alle Video- und Tonmedien einer SDP-Beschreibung (DUP-Gruppen ergeben P und R).
 std::vector<FlowConfig> flowsFromSdp(const std::string& sdpText, std::vector<std::string>& errors);
@@ -209,6 +233,11 @@ struct Options {
     // NMOS-Knoten (IS-04 Node API und IS-05 Connection API ohne Registry, Ankündigung per mDNS):
     // "adresse:port", leer = aus (--nmos). nmosAddress ist die Adresse in den Verweisen und im mDNS-Eintrag
     // (leer: Adresse der Schnittstelle mit der Standardroute), nmosLabel der Name des Knotens.
+    // NDI (SDK 6, nur wenn mitgebaut): Suche und Empfang laufen im Verwaltungsnetz; ndiExtraIps
+    // (kommagetrennt) fragt zusätzliche Adressen ab, wenn Quellen außerhalb des mDNS-Bereichs liegen;
+    // --no-ndi schaltet NDI aus.
+    bool ndi = true;
+    std::string ndiExtraIps;
     std::string nmosListen;
     std::string nmosAddress;
     std::string nmosLabel = "st2110-monitor";

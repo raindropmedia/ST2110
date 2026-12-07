@@ -48,6 +48,13 @@ class MonitorHub {
     void onDiscoveredPacket(const PacketInfo& packet, uint32_t count = 1, uint64_t bytes = 0);
     void onSapMessage(const SapMessage& message);
     void setDiscoveryStatus(nlohmann::json status);
+    // NDI-Quellen im Netz (SDK-Suche): wird von der NDI-Quelle regelmäßig gesetzt; available = false, wenn
+    // das Programm ohne NDI SDK läuft (note erklärt es).
+    struct NdiSourceInfo {
+        std::string name;
+        std::string url;
+    };
+    void setNdiSources(std::vector<NdiSourceInfo> sources, bool available, std::string note = {});
     // SDP einer Ankündigung (für "Überwachen"); leer, wenn unbekannt.
     std::string announcedSdp(const std::string& key) const;
 
@@ -91,6 +98,10 @@ class MonitorHub {
     unsigned nextAudio_ = 1;
     unsigned nextAnc_ = 1;
     unsigned nextHbrmt_ = 1;
+    unsigned nextNdi_ = 1;
+    std::vector<NdiSourceInfo> ndiSources_;
+    bool ndiAvailable_ = false;
+    std::string ndiNote_ = "NDI nicht gestartet";
     unsigned nextJxs_ = 1;
 
     PtpMonitor ptp_;

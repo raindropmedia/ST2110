@@ -49,6 +49,7 @@
       <button data-tab="audio">Ton ST 2110-30</button>
       <button data-tab="anc">Zusatzdaten ST 2110-40</button>
       <button data-tab="jxs">JPEG XS ST 2110-22</button>
+      <button data-tab="ndi">NDI</button>
       <button data-tab="hbrmt">SDI ST 2022-6</button>
       <button data-tab="ptp">PTP</button>
       <button data-tab="redundancy">ST 2022-7</button>
@@ -74,13 +75,15 @@
           <div class="card-head"><h3>Flow hinzufügen</h3><button id="addFlowClose" type="button" class="btn">Schließen</button></div>
           <form id="addFlowForm" class="form-grid" autocomplete="off">
             <label>Art
-              <select name="kind"><option value="video">Video ST 2110-20</option><option value="audio">Ton ST 2110-30</option><option value="anc">Zusatzdaten ST 2110-40</option><option value="jxs">JPEG XS ST 2110-22</option><option value="hbrmt">SDI ST 2022-6</option></select>
+              <select name="kind"><option value="video">Video ST 2110-20</option><option value="audio">Ton ST 2110-30</option><option value="anc">Zusatzdaten ST 2110-40</option><option value="jxs">JPEG XS ST 2110-22</option><option value="hbrmt">SDI ST 2022-6</option><option value="ndi">NDI</option></select>
             </label>
             <label>Name <input name="name" placeholder="z. B. Kamera 4"></label>
-            <label>Adresse P <input name="address" required placeholder="239.100.0.1:20000"></label>
-            <label>Quelle P (SSM) <input name="source" placeholder="optional"></label>
-            <label>Adresse R (ST 2022-7) <input name="red" placeholder="optional"></label>
-            <label>Quelle R <input name="redSource" placeholder="optional"></label>
+            <label data-kind="video audio anc jxs hbrmt">Adresse P <input name="address" required placeholder="239.100.0.1:20000"></label>
+            <label data-kind="ndi" hidden>NDI-Quelle (Name wie in der Quellenliste, z. B. RECHNER (Kamera 1)) <input name="ndiSource" placeholder="RECHNER (Kamera 1)"></label>
+            <label data-kind="ndi" hidden>NDI-Adresse (optional, ip:port, wenn mDNS die Quelle nicht findet) <input name="ndiUrl" placeholder="192.168.211.50:5961"></label>
+            <label data-kind="video audio anc jxs hbrmt">Quelle P (SSM) <input name="source" placeholder="optional"></label>
+            <label data-kind="video audio anc jxs hbrmt">Adresse R (ST 2022-7) <input name="red" placeholder="optional"></label>
+            <label data-kind="video audio anc jxs hbrmt">Quelle R <input name="redSource" placeholder="optional"></label>
             <label data-kind="video anc jxs">Format (bei ANC zählen Bildrate und Zeilensprung) <input name="videoFormat" list="videoFormats" value="1920x1080p50"></label>
             <label data-kind="video">Abtastung
               <select name="sampling"><option value="YCbCr-4:2:2" selected>YCbCr 4:2:2</option><option value="YCbCr-4:2:0">YCbCr 4:2:0</option><option value="YCbCr-4:4:4">YCbCr 4:4:4</option><option value="RGB">RGB</option></select>
@@ -95,7 +98,7 @@
             <label data-kind="audio" hidden>Paketzeit
               <select name="ptime"><option value="0.125">125 µs</option><option value="0.25">250 µs</option><option value="0.333">333 µs</option><option value="1" selected>1 ms</option><option value="4">4 ms</option></select>
             </label>
-            <label>Payload-Typ <input name="pt" type="number" min="0" max="127" value="96"></label>
+            <label data-kind="video audio anc jxs hbrmt">Payload-Typ <input name="pt" type="number" min="0" max="127" value="96"></label>
             <div class="form-actions"><button type="submit" class="btn primary">Überwachen</button></div>
           </form>
           <details class="sdp-box">
@@ -119,6 +122,11 @@
             <div class="seg" data-seg="discKind"><button data-v="all" class="active">Alle</button><button data-v="video">Video</button><button data-v="audio">Ton</button><button data-v="other">Sonstige</button></div>
           </div>
           <div class="table-scroll"><table class="flows" id="discoveredTable"></table></div>
+        </div>
+
+        <div class="card" id="ndiSourcesCard">
+          <div class="card-head"><h3>NDI-Quellen im Netz</h3><span class="hint" id="ndiSourcesNote"></span></div>
+          <div class="table-scroll"><table class="flows" id="ndiSourcesTable"></table></div>
         </div>
 
         <div class="card">
@@ -154,14 +162,15 @@
           <div class="card-head"><h3 id="txFormTitle">Testsender anlegen</h3></div>
           <form id="txForm" class="form-grid" autocomplete="off">
             <label>Art
-              <select name="kind"><option value="video">Testbild ST 2110-20</option><option value="audio">Testton ST 2110-30</option><option value="anc">Testdaten ST 2110-40</option><option value="jxs">Testbild JPEG XS ST 2110-22</option><option value="hbrmt">Test-SDI ST 2022-6</option></select>
+              <select name="kind"><option value="video">Testbild ST 2110-20</option><option value="audio">Testton ST 2110-30</option><option value="anc">Testdaten ST 2110-40</option><option value="jxs">Testbild JPEG XS ST 2110-22</option><option value="hbrmt">Test-SDI ST 2022-6</option><option value="ndi">Testbild und Testton NDI</option></select>
             </label>
             <label>Name <input name="name" placeholder="z. B. Kamera 4"></label>
-            <label>Ziel (Adresse:Port) <input name="address" required value="239.211.0.1:20000"></label>
-            <label>Payload-Typ <input name="pt" type="number" min="0" max="127" value="96"></label>
+            <label data-kind="video audio anc jxs hbrmt">Ziel (Adresse:Port) <input name="address" required value="239.211.0.1:20000"></label>
+            <label data-kind="ndi" hidden>Sendername (erscheint im NDI-Netz als „RECHNER (Name)“) <input name="ndiName" value="Messplatz Test"></label>
+            <label data-kind="video audio anc jxs hbrmt">Payload-Typ <input name="pt" type="number" min="0" max="127" value="96"></label>
 
-            <label data-kind="video jxs">Auflösung <input name="resolution" list="txResolutions" value="1920x1080"></label>
-            <label data-kind="video anc jxs">Bildrate
+            <label data-kind="video jxs ndi">Auflösung <input name="resolution" list="txResolutions" value="1920x1080"></label>
+            <label data-kind="video anc jxs ndi">Bildrate
               <select name="rate">
                 <option>23.98</option><option>24</option><option>25</option><option>29.97</option><option>30</option>
                 <option selected>50</option><option>59.94</option><option>60</option><option>100</option><option>119.88</option><option>120</option>
@@ -177,19 +186,22 @@
             <label data-kind="video">Packmodus
               <select name="packing"><option value="BPM" selected>BPM (Block)</option><option value="GPM">GPM (allgemein)</option><option value="GPM_SL">GPM_SL (eine Zeile je Paket)</option></select>
             </label>
+            <label data-kind="ndi" hidden>Zeitcode
+              <select name="ndiTimecode"><option value="wall" selected>lokale Uhr (für Versatz- und Latenzmessung)</option><option value="synth">vom NDI SDK synthetisiert</option></select>
+            </label>
             <label data-kind="jxs" hidden>Bittiefe
               <select name="jxsDepth"><option value="8">8 Bit</option><option value="10" selected>10 Bit</option><option value="12">12 Bit</option></select>
             </label>
             <label data-kind="jxs" hidden>Kompression: Bit je Pixel (3, 5/2) oder Verhältnis (1:4, 1:8) <input name="bpp" value="3"></label>
             <label data-kind="video">Start-VRX (Pakete, 0 = automatisch) <input name="startVrx" type="number" min="0" max="1000" value="0"></label>
 
-            <label data-kind="audio" hidden>Abtastrate
+            <label data-kind="audio ndi" hidden>Abtastrate
               <select name="sampleRate"><option value="48000" selected>48 kHz</option><option value="96000">96 kHz</option></select>
             </label>
             <label data-kind="audio" hidden>Bittiefe
               <select name="bitDepth"><option value="24" selected>24 Bit (L24)</option><option value="16">16 Bit (L16)</option></select>
             </label>
-            <label data-kind="audio" hidden>Kanäle <input name="channels" type="number" min="1" max="64" value="2"></label>
+            <label data-kind="audio ndi" hidden>Kanäle <input name="channels" type="number" min="1" max="64" value="2"></label>
             <label data-kind="audio" hidden>Paketzeit
               <select name="ptime"><option value="125us">125 µs</option><option value="250us">250 µs</option><option value="333us">333 µs</option><option value="1ms" selected>1 ms</option><option value="4ms">4 ms</option></select>
             </label>
@@ -359,6 +371,28 @@
           <div class="table-scroll"><table class="flows" id="ancLast"></table></div>
           <p class="hint">Parität und Prüfsumme der Nutzdatenwörter prüft MTL; fehlerhafte ANC-Pakete verwirft es, sie fehlen dann in dieser Liste.
             ST 2110-40 hat kein Netzwerk-Zeitmodell wie ST 2110-21: Das Urteil beruht auf beobachteten Fehlern (Verlust, Marker, Zeitstempelschritt, Zeitbezug).</p></div>
+      </section>
+
+      <!-- NDI -->
+      <section data-view="ndi" class="view">
+        <div class="tiles" id="ndiTiles"></div>
+        <div class="grid two">
+          <figure class="card"><figcaption>Bildrate (Bilder/s)</figcaption><canvas data-chart="ndiFps"></canvas></figure>
+          <figure class="card"><figcaption>Größter Bildabstand je Sekunde (µs)</figcaption><canvas data-chart="ndiInterval"></canvas></figure>
+          <figure class="card"><figcaption>Empfang − Sendezeit des Bildes (µs)</figcaption><canvas data-chart="ndiOffset"></canvas></figure>
+          <figure class="card"><figcaption>Verwaltungsschnittstelle des Rechners (Mbit/s)</figcaption><canvas data-chart="ndiNet"></canvas></figure>
+          <figure class="card"><figcaption>Bildabstand (µs)</figcaption><canvas data-chart="ndiHist"></canvas></figure>
+          <figure class="card"><figcaption>Verzögerung über dem Minimum (µs)</figcaption><canvas data-chart="ndiJitter"></canvas></figure>
+        </div>
+        <div class="grid two">
+          <div class="card"><h3>Prüfungen</h3><table class="kv" id="ndiChecks"></table></div>
+          <div class="card"><h3>Format und Empfänger</h3><table class="kv" id="ndiFormat"></table></div>
+        </div>
+        <p class="hint">NDI liefert dem Empfänger nur dekodierte Bilder und Ton; Pakete und Paketzeiten sind nicht zugänglich. Das Urteil beruht auf
+          beobachteten Fehlern (Bildabstand, Zeitcode, verworfene Bilder und Tonblöcke, Verbindung, Warteschlange); die Werte sind Richtwerte der
+          Anwendungsebene, keine Netzmessung nach ST 2110-21. Der Sendezeitstempel stammt von der Uhr des Senders: „Empfang − Sendezeit“ enthält den
+          Uhrenunterschied der Rechner und die Laufzeit. Aussagekräftig ist die Verzögerung über dem Minimum und die Drift; bei gleicher Uhr (PTP oder
+          derselbe Rechner) ist der Versatz die Latenz. NDI läuft über das Verwaltungsnetz (Kernel-Netzwerk), nicht über die Messkarte.</p>
       </section>
 
       <!-- ST 2110-22 (JPEG XS) -->

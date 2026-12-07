@@ -164,6 +164,8 @@ const char* FlowConfig::kind() const {
         return "anc";
     case Media::Jxs:
         return "jxs";
+    case Media::Ndi:
+        return "ndi";
     case Media::Hbrmt:
         break;
     }
@@ -183,10 +185,82 @@ std::string FlowConfig::formatName() const {
     if (jxs) {
         return "JPEG XS " + jxs->format.name();
     }
+    if (ndi) {
+        return "NDI " + ndi->source;
+    }
     return "ST 2022-6";
 }
 
+// NDI:
+// "quellname[,url=ip:port][,name=text][,format=1920x1080p50][,channels=2][,samplerate=48000][,timecode=wall|synth]".
+// Der Name der Quelle steht vorn und darf Leerzeichen, Klammern und Doppelpunkte enthalten.
+static bool parseNdiSpec(const std::string& text, FlowConfig& flow, std::string& error) {
+    std::vector<std::string> parts;
+    std::stringstream in(text);
+    std::string item;
+    while (std::getline(in, item, ',')) {
+        parts.push_back(item);
+    }
+    if (parts.empty() || parts[0].empty()) {
+        error = "NDI: Name der Quelle fehlt.";
+        return false;
+    }
+    NdiFlow ndi;
+    ndi.source = parts[0];
+    ndi.format.rate = FrameRate::P50;
+    for (size_t i = 1; i < parts.size(); ++i) {
+        const auto eq = parts[i].find('=');
+        if (eq == std::string::npos) {
+            error = "Angabe \"" + parts[i] + "\" ohne Wert (Form schlüssel=wert).";
+            return false;
+        }
+        const std::string key = parts[i].substr(0, eq);
+        const std::string value = parts[i].substr(eq + 1);
+        bool ok = true;
+        if (key == "name") {
+            flow.label = value;
+        } else if (key == "url") {
+            ok = parseFlowAddress(value).has_value();
+            ndi.url = value;
+        } else if (key == "format") {
+            auto f = parseVideoFormat(value);
+            ok = f.has_value();
+            if (ok) {
+                ndi.format = *f;
+            }
+        } else if (key == "channels") {
+            unsigned c = 0;
+            ok = parseUnsigned(value, c) && c >= 1 && c <= 16;
+            ndi.audioChannels = static_cast<uint16_t>(c);
+        } else if (key == "samplerate") {
+            unsigned r = 0;
+            ok = parseUnsigned(value, r) && (r == 32000 || r == 44100 || r == 48000 || r == 96000);
+            ndi.audioSampleRate = r;
+        } else if (key == "timecode") {
+            ok = value == "wall" || value == "synth";
+            ndi.wallClockTimecode = value == "wall";
+        } else {
+            error = "Unbekannte Angabe \"" + key + "\".";
+            return false;
+        }
+        if (!ok) {
+            error = "Ungültiger Wert für " + key + ": \"" + value + "\".";
+            return false;
+        }
+    }
+    flow.video.reset();
+    flow.audio.reset();
+    flow.anc.reset();
+    flow.hbrmt.reset();
+    flow.jxs.reset();
+    flow.ndi = ndi;
+    return true;
+}
+
 bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::string& error) {
+    if (media == Media::Ndi) {
+        return parseNdiSpec(text, flow, error);
+    }
     std::vector<std::string> parts;
     std::stringstream in(text);
     std::string item;
@@ -330,6 +404,7 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
     flow.anc.reset();
     flow.hbrmt.reset();
     flow.jxs.reset();
+    flow.ndi.reset();
     switch (media) {
     case Media::Video:
         video.primary = *address;
@@ -368,6 +443,8 @@ bool parseFlowSpec(Media media, const std::string& text, FlowConfig& flow, std::
         }
         flow.jxs = jxs;
         break;
+    case Media::Ndi:
+        break; // oben behandelt
     case Media::Hbrmt:
         hbrmt.primary = *address;
         hbrmt.redundant = red;
@@ -522,7 +599,20 @@ void validateFlow(const FlowConfig& flow, std::vector<std::string>& errors,
                                                                            : "ST 2022-6")
                                                 : flow.label;
     if (flow.mediaCount() != 1) {
-        errors.push_back(name + ": Flow muss genau Video, Ton, ANC oder ST 2022-6 sein.");
+        errors.push_back(name + ": Flow muss genau Video, Ton, ANC, JPEG XS, NDI oder ST 2022-6 sein.");
+        return;
+    }
+    if (flow.ndi) {
+        if (flow.ndi->source.empty() || flow.ndi->source.size() > 250) {
+            errors.push_back(name + ": NDI-Name fehlt oder ist zu lang.");
+        }
+        const auto& f = flow.ndi->format;
+        if (f.width < 64 || f.width > 8192 || f.height < 64 || f.height > 4320 || f.width % 2 != 0) {
+            errors.push_back(name + ": NDI-Testbild: Breite gerade, 64 … 8192, Höhe 64 … 4320.");
+        }
+        if (f.interlaced) {
+            errors.push_back(name + ": Der NDI-Testsender sendet nur progressiv.");
+        }
         return;
     }
     validateAddress(flow.primary(), name + " P", errors, warnings);
@@ -780,6 +870,21 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
              txSpecs.emplace_back(Media::Jxs, v);
              return !v.empty();
          }},
+        {"--ndi-extra-ips",
+         [&](const std::string& v) {
+             o.ndiExtraIps = v;
+             return !v.empty();
+         }},
+        {"--ndi",
+         [&](const std::string& v) {
+             flowSpecs.emplace_back(Media::Ndi, v);
+             return !v.empty();
+         }},
+        {"--tx-ndi",
+         [&](const std::string& v) {
+             txSpecs.emplace_back(Media::Ndi, v);
+             return !v.empty();
+         }},
         {"--tx-hbrmt",
          [&](const std::string& v) {
              txSpecs.emplace_back(Media::Hbrmt, v);
@@ -878,9 +983,13 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
          }},
     };
     const std::map<std::string, std::function<void()>> flags{
-        {"--demo", [&] { o.demo = true; }},   {"--no-hw-timestamp", [&] { o.hwTimestamp = false; }},
-        {"--no-ptp", [&] { o.ptp = false; }}, {"--no-http", [&] { o.httpListen.clear(); }},
-        {"--no-sap", [&] { o.sap = false; }}, {"--no-discover", [&] { o.autoDiscover = false; }},
+        {"--demo", [&] { o.demo = true; }},
+        {"--no-hw-timestamp", [&] { o.hwTimestamp = false; }},
+        {"--no-ptp", [&] { o.ptp = false; }},
+        {"--no-ndi", [&] { o.ndi = false; }},
+        {"--no-http", [&] { o.httpListen.clear(); }},
+        {"--no-sap", [&] { o.sap = false; }},
+        {"--no-discover", [&] { o.autoDiscover = false; }},
     };
 
     for (size_t i = 1; i < args.size(); ++i) {
@@ -934,6 +1043,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
                                  : media == Media::Audio ? "--audio "
                                  : media == Media::Anc   ? "--anc "
                                  : media == Media::Jxs   ? "--jxs "
+                                 : media == Media::Ndi   ? "--ndi "
                                                          : "--hbrmt ";
             result.errors.push_back(option + spec + ": " + error);
             continue;
@@ -948,6 +1058,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
                                  : media == Media::Audio ? "--tx-audio "
                                  : media == Media::Anc   ? "--tx-anc "
                                  : media == Media::Jxs   ? "--tx-jxs "
+                                 : media == Media::Ndi   ? "--tx-ndi "
                                                          : "--tx-hbrmt ";
             result.errors.push_back(option + spec + ": " + error);
             continue;
@@ -957,6 +1068,7 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
                          : media == Media::Audio ? "Testsender Ton"
                          : media == Media::Anc   ? "Testsender ANC"
                          : media == Media::Jxs   ? "Testsender JPEG XS"
+                         : media == Media::Ndi   ? "Testsender NDI"
                                                  : "Testsender ST 2022-6";
         }
         o.txFlows.push_back(flow);
@@ -1074,6 +1186,12 @@ std::string usageText(const std::string& programName) {
         << "  --tx-anc <ip:port[,…]>      Testdaten ST 2110-40 (Zeitcode, AFD, Untertitel, Payload-ID; "
            "Platzhalter);\n"
         << "                              Schlüssel: format=1920x1080p50 (Bildrate), pt=100, name\n"
+        << "  --ndi <quellname[,url=ip:port]>  NDI-Quelle überwachen (NDI SDK 6; Kernel-Netz, "
+           "Verwaltungsnetz)\n"
+        << "  --ndi-extra-ips <a,b>       zusätzliche Adressen für die NDI-Suche (Quellen außerhalb von "
+           "mDNS)\n"
+        << "  --no-ndi                    NDI (Suche, Empfang, Testsender) ausschalten\n"
+        << "  --tx-ndi <name[,format=…,channels=2,samplerate=48000,timecode=wall|synth]>  NDI-Testsender\n"
         << "  --tx-jxs <ip:port[,…]>      Testbild als JPEG XS (ST 2110-22, SVT-JPEG-XS-Encoder); Schlüssel: "
            "format, bpp (z. B. 3 oder 5/2),\n"
         << "                              depth (8, 10, 12), pt=112, name\n"
