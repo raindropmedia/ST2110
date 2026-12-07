@@ -1,7 +1,8 @@
 # ADR 0013: Waveform, Vektorskop und Pegelprüfung aus den Originalwerten
 
 - Status: vorgeschlagen (Entwurf; umgesetzt: Schritt 1 Kolorimetrie aus dem SDP, `src/core/Colorimetry`; Schritt 2
-  Kern `src/core/VideoScope` mit Tests)
+  Kern `src/core/VideoScope` mit Tests; Schritt 3 `src/core/ScopeMonitor`, `GET /api/scope`, Demo mit Störung
+  „Pegelfehler“ und Tab „Waveform/Vektor“)
 - Datum: 2026-12-07
 
 ## Kontext
@@ -94,19 +95,29 @@ Ausgangslage im Code:
 
 ### Web-Oberfläche
 
-- Neuer Endpunkt `GET /api/scope?flow=v1&mode=luma|ycbcrParade|rgbParade|rgbOverlay|vector&line=n&after=n` mit
-  Long Polling wie `/api/preview/video`. Antwort: Intensitätsbild als rohe 8-Bit-Werte (Breite, Höhe, Bildnummer und
-  Kolorimetrie in Kopfzeilen), keine Kompression; bei 960 × 1024 knapp 1 MB, bei Bedarf später halbe Pegelauflösung.
+- Neuer Endpunkt `GET /api/scope?flow=v1&views=luma,vector&line=n&gain=1|5&fps=n&after=n` (Ansichten `luma`,
+  `ycbcrParade`, `rgbParade`, `rgbOverlay`, `vector`; mehrere in einer Antwort, damit Waveform und Vektorskop zum
+  selben Bild gehören) mit Long Polling wie `/api/preview/video`. Antwort: die Intensitätsbilder als rohe 8-Bit-Werte
+  hintereinander, keine Kompression; Größe, Lage im Körper, Bildnummer, Kolorimetrie, Matrix und Zähler der
+  Pegelprüfung als JSON in der Kopfzeile `X-Scope-Info`. Luma 960 × 512 und Vektor 512 × 512 sind zusammen rund
+  750 kB je Messbild; 409, wenn die Quelle für den Flow keine Messbilder liefert (bisher MTL und Pixelformate außer
+  YCbCr-4:2:2 10 Bit).
 - Die **Graticule** zeichnet der Browser selbst in den Canvas (scharf bei jeder Größe): Waveform in % und mV
   (0 mV/0 %, 700 mV/100 %, Linien bei den Grenzen von Narrow und EBU R 103), Vektorskop mit den Zielfeldern der
   Farbbalken für 75 % und 100 % passend zur Kolorimetrie und der Hauttonlinie. Spur grün bzw. R/G/B in der Parade.
-- Neuer Bereich im Flow (Ansicht „Bild“ oder eigener Tab „Scopes“), Vorschau mit Markierung der gewählten Zeile.
+- Eigener Tab „Waveform/Vektor“ (Schritt 3: Luma-Waveform, Vektorskop ×1/×5, 1/5/10 Messbilder/s, Tabelle der
+  Pegelprüfung und Farbangaben); Paraden, Overlay und Zeilenwahl mit Markierung in der Vorschau folgen in Schritt 4.
 - Endpunkt im Kommentar von `WebServer.h` und in der README-Tabelle.
 
 ### Demo
 
 - `DemoSource` liefert die Scopes aus seinem Testbild im Transportformat (nicht aus dem RGB-Vorschaubild), damit
-  Demo und Hardware denselben Code nutzen; die Störung „Pegel“ setzt gezielt unzulässige Werte.
+  Demo und Hardware denselben Code nutzen; die Störung „Pegelfehler“ setzt gezielt unzulässige Werte (Superweiß
+  {1000}, Unterschwarz {20} und Rot außerhalb des Gamuts in drei Feldern bei 80 … 90 % der Bildhöhe,
+  `drawLevelFaultsRfc4175`/`drawLevelFaultsUyvy8`). NDI-Flows der Demo werten ein UYVY-Testbild aus.
+- Auch das saubere Testbild hat Gamutfehler: An den Kanten der Farbbalken teilen sich zwei Bildpunkte verschiedener
+  Farbe ein Chromapaar (4:2:2), das ergibt je Zeile ein Paar außerhalb von −5 … 105 %. Echte Messgeräte zeigen das
+  ebenso (deshalb der Tiefpass in EBU R 103, siehe offene Fragen).
 
 ## Begründung
 

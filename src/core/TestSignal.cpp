@@ -428,4 +428,55 @@ void renderTestToneFloatPlanar(float* dst, uint64_t sampleIndex, size_t frames, 
     }
 }
 
+namespace {
+
+// Felder der Pegelfehler: Spaltenbereiche in Prozent der Breite und Farbe (10 Bit)
+struct FaultBox {
+    uint32_t fromPct, toPct;
+    Ycbcr10 color;
+};
+constexpr FaultBox kFaultBoxes[] = {
+    {5, 20, {1000, 512, 512}}, // Superweiß, ≈ 107 %
+    {25, 40, {20, 512, 512}},  // Unterschwarz, ≈ −5 %
+    {45, 60, {550, 200, 900}}, // Rot außerhalb des Gamuts (R' ≈ 124 %, B' ≈ −9 %)
+};
+
+template <typename Draw> void forFaultPairs(uint32_t width, uint32_t lines, Draw draw) {
+    const uint32_t firstLine = lines * 80 / 100;
+    const uint32_t lastLine = std::max(firstLine + 1, lines * 90 / 100);
+    for (uint32_t row = firstLine; row < std::min(lastLine, lines); ++row) {
+        for (const auto& box : kFaultBoxes) {
+            const uint32_t from = (width * box.fromPct / 100) & ~1u;
+            const uint32_t to = (width * box.toPct / 100) & ~1u;
+            for (uint32_t x = from; x < to; x += 2) {
+                draw(row, x, box.color);
+            }
+        }
+    }
+}
+
+} // namespace
+
+void drawLevelFaultsRfc4175(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride) {
+    if (stride == 0) {
+        stride = static_cast<size_t>(width / 2) * 5;
+    }
+    forFaultPairs(width, lines, [&](uint32_t row, uint32_t x, const Ycbcr10& c) {
+        packPair(frame + static_cast<size_t>(row) * stride + static_cast<size_t>(x / 2) * 5, c, c);
+    });
+}
+
+void drawLevelFaultsUyvy8(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride) {
+    if (stride == 0) {
+        stride = static_cast<size_t>(width) * 2;
+    }
+    forFaultPairs(width, lines, [&](uint32_t row, uint32_t x, const Ycbcr10& c) {
+        uint8_t* p = frame + static_cast<size_t>(row) * stride + static_cast<size_t>(x) * 2;
+        p[0] = static_cast<uint8_t>(c.cb >> 2);
+        p[1] = static_cast<uint8_t>(c.y >> 2);
+        p[2] = static_cast<uint8_t>(c.cr >> 2);
+        p[3] = static_cast<uint8_t>(c.y >> 2);
+    });
+}
+
 } // namespace st2110

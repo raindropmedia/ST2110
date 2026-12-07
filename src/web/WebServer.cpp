@@ -1,5 +1,7 @@
 #include "web/WebServer.h"
 
+#include "core/ScopeMonitor.h"
+
 #include <chrono>
 #include <cstdio>
 #include <filesystem>
@@ -196,6 +198,70 @@ bool WebServer::start(const std::string& host, uint16_t port, std::string& error
         res.set_header("X-Preview-Age-Ms",
                        std::to_string(static_cast<int64_t>((now - image.timeSec) * 1000)));
         res.set_content(image.jpeg, "image/jpeg");
+    });
+    s.Get("/api/scope", [this](const httplib::Request& req, httplib::Response& res) {
+        auto flow = hub_.flow(req.get_param_value("flow"));
+        if (!flow || (!flow->config().video && !flow->config().jxs && !flow->config().ndi)) {
+            sendJson(res, json{{"error", "Kein Video-, JPEG-XS- oder NDI-Flow mit dieser ID"}}, 404);
+            return;
+        }
+        ScopeSettings settings;
+        uint64_t after = 0;
+        try {
+            if (req.has_param("views")) {
+                settings.views.clear();
+                std::string list = req.get_param_value("views");
+                size_t start = 0;
+                while (start <= list.size()) {
+                    const size_t comma = std::min(list.find(',', start), list.size());
+                    const auto view = parseScopeView(list.substr(start, comma - start));
+                    if (!view) {
+                        sendJson(
+                            res,
+                            json{{"error", "Unbekannte Darstellung in views (luma, ycbcrParade, rgbParade, "
+                                           "rgbOverlay, vector)"}},
+                            400);
+                        return;
+                    }
+                    settings.views.push_back(*view);
+                    start = comma + 1;
+                }
+            }
+            if (req.has_param("line")) {
+                settings.line = std::stoi(req.get_param_value("line"));
+            }
+            if (req.has_param("gain")) {
+                settings.gain = std::stoi(req.get_param_value("gain"));
+            }
+            if (req.has_param("fps")) {
+                settings.fps = std::stod(req.get_param_value("fps"));
+            }
+            if (req.has_param("after")) {
+                after = std::stoull(req.get_param_value("after"));
+            }
+        } catch (const std::exception&) {
+            sendJson(res, json{{"error", "line, gain, fps und after müssen Zahlen sein"}}, 400);
+            return;
+        }
+        res.set_header("Cache-Control", "no-store");
+        if (!flow->scope().supported()) {
+            sendJson(res, json{{"error", "Für diesen Flow liefert die Quelle keine Messbilder"}}, 409);
+            return;
+        }
+        flow->scope().request(flow->clockNow(), settings);
+        const ScopeSnapshot snap = flow->scope().waitNewer(after, 0.25);
+        if (snap.sequence == 0) {
+            res.status = 204; // erste Auswertung folgt
+            return;
+        }
+        json info = scopeInfoJson(snap);
+        info["ageMs"] = static_cast<int64_t>((flow->clockNow() - snap.timeSec) * 1000);
+        std::string body;
+        for (const auto& v : snap.views) {
+            body.append(reinterpret_cast<const char*>(v.image.data.data()), v.image.data.size());
+        }
+        res.set_header("X-Scope-Info", info.dump());
+        res.set_content(std::move(body), "application/octet-stream");
     });
     s.Get("/api/preview/audio", [this](const httplib::Request& req, httplib::Response& res) {
         auto flow = hub_.flow(req.get_param_value("flow"));

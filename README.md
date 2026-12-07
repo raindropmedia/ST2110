@@ -50,6 +50,10 @@ die Demo simuliert auch weitere Flows im Netz, PTP-Pakete, Zusatzdaten und SAP-A
 | --- | --- |
 | ![Video](docs/bilder/video-buendel.png) | ![Paketprofil](docs/bilder/paketprofil-buendel.png) |
 
+Waveform und Vektorskop aus den Originalwerten mit Pegelprüfung nach EBU R 103 (Demo, Störung „Pegelfehler“):
+
+![Waveform und Vektorskop](docs/bilder/waveform-vektor.png)
+
 ## Woher die Werte kommen
 
 - **Urteil und Bildwerte:** Timing-Parser von MTL (`st20_rx_tp_meta`, `st30_rx_tp_meta`), also die
@@ -247,6 +251,7 @@ Programm als **reiner Netz-Scanner**, auch ohne MTL: `sudo st2110-monitor --disc
 | `POST /api/flows` | Flow überwachen: `{"kind":"video","spec":"239.1.1.1:20000,format=1920x1080p50"}`, `{"sdp":"v=0…"}` oder `{"sap":"<schlüssel>"}` |
 | `DELETE /api/flows/<id>` | Flow nicht mehr überwachen |
 | `GET /api/preview/video?flow=v1&width=960&fps=25&quality=80&after=n` | Vorschaubild als JPEG; wartet bis 250 ms auf ein Bild neuer als n (Größe in `X-Preview-Width`/`-Height`, 204 bis zum ersten Bild) |
+| `GET /api/scope?flow=v1&views=luma,vector&line=-1&gain=1&fps=5&after=n` | Waveform und Vektorskop als Intensitätsbilder (8 Bit, hintereinander); Lage, Farbangaben und Pegelprüfung (EBU R 103) in `X-Scope-Info` (JSON); 204 bis zur ersten Auswertung, 409, wenn die Quelle keine Messbilder liefert (ADR 0013) |
 | `GET /api/preview/audio?flow=a1&from=n&pair=0` | Ton ab Abtastwert n, Kanalpaar als 16 Bit stereo, Pegel aller Kanäle in `X-Audio-Peaks` |
 | `GET /api/snapshot?flow=v1&window=60` | Werte, Histogramme, Verläufe und Profile eines Flows, PTP, Ereignisse, Flow-Liste |
 | `GET /api/tx` | Testsender: Sendeport, Höchstzahl, Einträge mit Zustand (`stopped`, `starting`, `sending`, `stopping`, `error`); `{"available": false}` ohne `--tx-port` |

@@ -1,4 +1,5 @@
 #include "core/PixelFormat.h"
+#include "core/ScopeMonitor.h"
 #include "core/TestSignal.h"
 #include "core/VideoScope.h"
 
@@ -362,4 +363,110 @@ TEST_CASE("Scope: Darstellung als Intensitätsbild") {
     CHECK(lumaOnly.vector.empty());
     CHECK(renderScope(lumaOnly, ScopeView::Vector).data.empty());
     CHECK(renderScope(lumaOnly, ScopeView::RgbParade).data.empty());
+}
+
+TEST_CASE("Scope: Pegelfehler der Demo werden in RFC 4175 und UYVY gefunden") {
+    const uint32_t w = 192, h = 108;
+    // Felder: Zeilen 80 … 90 % (86 … 96), Spalten 5–20 %, 25–40 %, 45–60 % der Breite (gerade gerundet)
+    const auto cols = [&](uint32_t from, uint32_t to) {
+        return ((w * to / 100) & ~1u) - ((w * from / 100) & ~1u);
+    };
+    const uint64_t rows = h * 90 / 100 - h * 80 / 100;
+    const uint64_t superWhite = rows * cols(5, 20), subBlack = rows * cols(25, 40), red = rows * cols(45, 60);
+
+    PixelPatternGenerator gen(PixelFormat{Sampling::Ycbcr422, 10}, w, h, false);
+    std::vector<uint8_t> frame(gen.frameBytes());
+    gen.render(frame.data(), 0.2);
+    ScopeFrame f;
+    f.layout = ScopeLayout::Rfc4175Ycbcr422_10;
+    f.width = w;
+    f.height = h;
+    f.data = frame.data();
+    ScopeResult clean, faulty;
+    const ColorInfo c = color(Colorimetry::Bt709, SignalRange::Narrow);
+    REQUIRE(analyzeScope(f, c, ScopeRequest{}, clean));
+    CHECK(clean.levels.lumaOutside == 0);
+    CHECK(clean.levels.lumaR103Errors == 0);
+    // Das saubere Testbild hat je Zeile der Farbbalken ein Bildpunktpaar außerhalb des Gamuts: An einer Kante
+    // teilen sich zwei sehr verschiedene Y'-Werte die gemittelte Chroma (4:2:2), wie es EBU R 103 für Kanten
+    // beschreibt.
+    CHECK(clean.levels.gamutErrors == h * 2 / 3);
+    drawLevelFaultsRfc4175(frame.data(), w, h);
+    REQUIRE(analyzeScope(f, c, ScopeRequest{}, faulty));
+    CHECK(faulty.levels.lumaOutside == superWhite + subBlack);
+    CHECK(faulty.levels.lumaR103Errors == superWhite + subBlack);
+    CHECK(faulty.levels.gamutErrors == clean.levels.gamutErrors + superWhite + subBlack + red);
+    CHECK(faulty.levels.lumaMaxPct > 106);
+    CHECK(faulty.levels.lumaMinPct < -4);
+
+    PlanarPatternGenerator planar(w, h, false, 8);
+    std::vector<uint16_t> y(planar.lumaSamples()), cb(planar.chromaSamples()), cr(planar.chromaSamples());
+    planar.render(y.data(), cb.data(), cr.data(), 0.2);
+    std::vector<uint8_t> uyvy(static_cast<size_t>(w) * 2 * h);
+    planarToUyvy8(y.data(), cb.data(), cr.data(), w, h, 8, uyvy.data(), static_cast<size_t>(w) * 2);
+    ScopeFrame u;
+    u.layout = ScopeLayout::Uyvy8;
+    u.width = w;
+    u.height = h;
+    u.data = uyvy.data();
+    // Das Testbild ist BT.709; ndiColorInfo nähme für 192 × 108 nach der NDI-Regel BT.601 (SD).
+    REQUIRE(analyzeScope(u, c, ScopeRequest{}, clean));
+    drawLevelFaultsUyvy8(uyvy.data(), w, h);
+    REQUIRE(analyzeScope(u, c, ScopeRequest{}, faulty));
+    CHECK(faulty.levels.lumaOutside == clean.levels.lumaOutside + superWhite + subBlack);
+    CHECK(faulty.levels.gamutErrors == clean.levels.gamutErrors + superWhite + subBlack + red);
+    ScopeResult sd;
+    REQUIRE(analyzeScope(u, ndiColorInfo(w, h, false), ScopeRequest{}, sd));
+    CHECK(sd.matrix == Colorimetry::Bt601);
+    CHECK(sd.levels.gamutErrors > faulty.levels.gamutErrors); // falsche Matrix: Balken außerhalb
+}
+
+TEST_CASE("ScopeMonitor: Anforderung, Takt, mehrere Darstellungen, Beschreibung") {
+    ScopeMonitor m;
+    CHECK_FALSE(m.due(0));
+    ScopeSettings s;
+    s.views = {ScopeView::Luma, ScopeView::Vector, ScopeView::Luma};
+    s.fps = 100; // wird auf 10 begrenzt
+    s.gain = 3;  // nur 1 oder 5
+    s.line = 1;
+    m.request(10.0, s);
+    CHECK(m.settings().views.size() == 2);
+    CHECK(m.settings().fps == 10);
+    CHECK(m.settings().gain == 1);
+    CHECK(m.due(10.0));
+    CHECK(m.waitNewer(0, 0.01).sequence == 0);
+
+    const Planes p = bars(16, 4, 0.2126, 0.0722);
+    REQUIRE(m.process(p.frame(), color(Colorimetry::Bt709, SignalRange::Narrow), 10.0));
+    CHECK_FALSE(m.due(10.05)); // nächste Auswertung nach 0,1 s
+    CHECK(m.due(10.1));
+    CHECK_FALSE(m.due(14.0)); // ohne erneute Anforderung nach 3 s aus
+
+    const ScopeSnapshot snap = m.waitNewer(0, 0.01);
+    CHECK(snap.sequence == 1);
+    REQUIRE(snap.views.size() == 2);
+    CHECK(snap.views[0].view == ScopeView::Luma);
+    CHECK(snap.views[1].image.width == ScopeResult::kVectorSize);
+    CHECK(snap.line == 1);
+    CHECK(snap.frameWidth == p.width);
+
+    const auto info = scopeInfoJson(snap);
+    CHECK(info["images"].size() == 2);
+    CHECK(info["images"][0]["view"] == "luma");
+    CHECK(info["images"][1]["offset"] == snap.views[0].image.data.size());
+    CHECK(info["matrix"] == "BT709");
+    CHECK(info["range"] == "NARROW");
+    CHECK(info["levels"]["pixels"] == p.width * p.height);
+    CHECK(info["levels"]["gamutErrorPpm"] == 0.0);
+
+    // Zeile außerhalb des Bildes: ganze Fläche
+    s.line = 99;
+    m.request(10.2, s);
+    REQUIRE(m.process(p.frame(), ColorInfo{}, 10.2));
+    CHECK(m.latest().line == -1);
+    CHECK(m.latest().sequence == 2);
+
+    CHECK(parseScopeView("rgbParade") == ScopeView::RgbParade);
+    CHECK_FALSE(parseScopeView("parade"));
+    CHECK(std::string(scopeViewName(ScopeView::Vector)) == "vector");
 }

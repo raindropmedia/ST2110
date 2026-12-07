@@ -43,6 +43,7 @@
       <button data-tab="txgen">Testsender</button>
       <button data-tab="overview">Übersicht</button>
       <button data-tab="preview">Vorschau</button>
+      <button data-tab="scope">Waveform/Vektor</button>
       <button data-tab="system10">Zeitbezug ST 2110-10</button>
       <button data-tab="video">Video ST 2110-21</button>
       <button data-tab="profile">Paketprofil</button>
@@ -299,6 +300,25 @@
           <p class="note">Pegel: Spitzenwert in dBFS je Kanal (Abfrage alle 150 ms, Halt 2 s); Bezugspegel −18 dBFS. Wiedergabe des gewählten Kanalpaars mit etwa 0,3 s Verzögerung.</p>
         </div>
         <div class="card" id="noPreview" hidden><p class="empty">Kein Flow gewählt.</p></div>
+      </section>
+
+      <!-- Waveform und Vektorskop (ADR 0013) -->
+      <section data-view="scope" class="view">
+        <div class="toolbar">
+          <div class="seg" data-seg="scopeGain"><button data-v="1" class="active">Vektor ×1</button><button data-v="5">Vektor ×5</button></div>
+          <label class="ctl">Bilder/s <select id="scopeFps"><option value="1">1</option><option value="5" selected>5</option><option value="10">10</option></select></label>
+          <span class="hint" id="scopeSource"></span>
+        </div>
+        <div class="grid scope">
+          <figure class="card"><figcaption>Luma-Waveform <span class="hint">Y′ in % (links) und mV (rechts, 700 mV = 100 %); gestrichelt: Grenzen EBU R 103 (−1 % / 103 %)</span></figcaption>
+            <div class="scope-frame wave"><canvas id="scopeWave"></canvas><div class="preview-overlay" id="scopeOverlay">warte auf Messbild …</div></div></figure>
+          <figure class="card"><figcaption>Vektorskop <span class="hint">Cb nach rechts, Cr nach oben; Kästchen: Farbbalken 75 %, Punkte: 100 %; Linie: Hauttöne</span></figcaption>
+            <div class="scope-frame vector"><canvas id="scopeVector"></canvas></div></figure>
+        </div>
+        <div class="grid two">
+          <div class="card"><h3>Pegelprüfung <span class="hint">letztes Messbild, alle Bildpunkte</span></h3><table class="kv" id="scopeLevels"></table></div>
+          <div class="card"><h3>Farbangaben und Messbild</h3><table class="kv" id="scopeColor"></table></div>
+        </div>
       </section>
 
       <!-- Video -->

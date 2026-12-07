@@ -36,6 +36,7 @@ add_library(st2110_core STATIC
     src/core/PacketParser.cpp
     src/core/Colorimetry.cpp
     src/core/VideoScope.cpp
+    src/core/ScopeMonitor.cpp
     src/core/PixelFormat.cpp
     src/core/Preview.cpp
     src/core/Options.cpp

@@ -8,6 +8,7 @@
 #include "core/Options.h"
 #include "core/Preview.h"
 #include "core/PtpMonitor.h"
+#include "core/ScopeMonitor.h"
 #include "core/TimeSeries.h"
 #include "core/TimingStats.h"
 #include "core/VideoPacketAnalyzer.h"
@@ -120,6 +121,8 @@ class FlowMonitor {
     void setPreviewSupported(bool value) { previewSupported_ = value; }
     bool previewSupported() const { return previewSupported_; }
     AudioPreview& audioPreview() { return audioPreview_; }
+    // Waveform, Vektorskop und Pegelprüfung (ADR 0013), ebenfalls mit eigener Sperre.
+    ScopeMonitor& scope() { return scope_; }
     double clockNow() const { return clock_(); }
 
   private:
@@ -234,6 +237,7 @@ class FlowMonitor {
     VideoPreview videoPreview_;
     std::atomic<bool> previewSupported_{false};
     AudioPreview audioPreview_;
+    ScopeMonitor scope_;
 };
 
 nlohmann::json flowAddressToJson(const FlowAddress& address);

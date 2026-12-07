@@ -87,6 +87,7 @@ class DemoSource : public FlowController {
     std::mutex previewMutex_; // schützt previewTargets_ (kurz gehalten)
     std::vector<PreviewTarget> previewTargets_;
     std::atomic<bool> glitch_{false};
+    std::atomic<bool> levelFault_{false};                    // Störung „Pegelfehler“ in den Messbildern
     std::vector<std::unique_ptr<DemoNdiStream>> ndiStreams_; // geschützt durch mutex_
 };
 

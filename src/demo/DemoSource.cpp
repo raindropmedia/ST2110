@@ -4,11 +4,14 @@
 #include "core/HbrmtAnalyzer.h"
 #include "core/JpegXs.h"
 #include "core/Preview.h"
+#include "core/TestSignal.h"
+#include "core/VideoScope.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
 #include <chrono>
 #include <cmath>
+#include <map>
 #include <random>
 #include <sstream>
 
@@ -152,6 +155,8 @@ const std::vector<DemoSource::Preset>& DemoSource::presets() {
         {"skew", "Pfadversatz", "Pfad R 150 µs später als P (ST 2022-7)"},
         {"audio", "Ton-Jitter", "Tonpakete mit 600 µs Streuung: TSDF steigt, Urteil wide"},
         {"ptp", "PTP unruhig", "Korrekturen von mehreren µs: PTP nicht eingerastet"},
+        {"levels", "Pegelfehler",
+         "Superweiß, Unterschwarz und Rot außerhalb des Gamuts im Bild (Waveform, Vektorskop)"},
     };
     return kPresets;
 }
@@ -226,7 +231,7 @@ std::string DemoSource::addFlow(const FlowConfig& flow, std::string& error) {
     }
     std::lock_guard lock(mutex_);
     if (flow.ndi) { // NDI: eigener Strom, nicht im simulierten ST-2110-Netz
-        ndiStreams_.push_back(std::make_unique<DemoNdiStream>(monitor, &glitch_));
+        ndiStreams_.push_back(std::make_unique<DemoNdiStream>(monitor, &glitch_, &levelFault_));
         return monitor->id();
     }
     // Läuft der Flow schon im simulierten Netz, nur den Monitor anhängen.
@@ -252,6 +257,8 @@ void DemoSource::updatePreviewTargets() {
     for (size_t i = 0; i < generators_.size(); ++i) {
         const auto& g = *generators_[i];
         if (g.monitor && g.config.video) {
+            // Messbilder aus dem Testbild im Transportformat; der Kern liest RFC 4175 nur als 4:2:2 10 Bit
+            g.monitor->scope().setSupported(g.config.video->format.pixel.isDefault());
             targets.push_back({g.monitor, g.config.video->format, static_cast<int>(i)});
         } else if (g.monitor && g.config.jxs) {
             g.monitor->setPreviewSupported(true);
@@ -311,7 +318,7 @@ bool DemoSource::setPreset(const std::string& id) {
         f.audioJitterUs = 600;
     } else if (id == "ptp") {
         ptpNoise = 4000;
-    } else if (id != "ideal") {
+    } else if (id != "ideal" && id != "levels") {
         return false;
     }
     {
@@ -320,6 +327,7 @@ bool DemoSource::setPreset(const std::string& id) {
         faults_ = f;
         ptpNoiseNs_ = ptpNoise;
         glitch_ = f.lossRate > 0;
+        levelFault_ = id == "levels";
     }
     for (const auto& p : presets()) {
         if (p.id == id) {
@@ -487,19 +495,57 @@ void DemoSource::previewLoop() {
         VideoFormat format;
         int index;
         bool glitch;
+        bool image; // Vorschaubild fällig
+        bool scope; // Messbild fällig
     };
+    // Testbilder im Transportformat für die Messbilder, je Flow (bleiben bis zum Ende der Schleife)
+    struct ScopeSource {
+        VideoFormat format;
+        std::unique_ptr<PixelPatternGenerator> generator;
+        std::vector<uint8_t> frame;
+    };
+    std::map<std::string, ScopeSource> scopeSources;
     while (!stop_) {
         // Eigene, kurze Sperre: mutex_ hält der Paketgenerator je Takt lange.
         std::vector<Job> jobs;
         {
             std::lock_guard lock(previewMutex_);
             for (const auto& t : previewTargets_) {
-                if (t.monitor->videoPreview().due(t.monitor->clockNow())) {
-                    jobs.push_back({t.monitor, t.format, t.index, glitch_.load()});
+                const double now = t.monitor->clockNow();
+                const bool image = t.monitor->videoPreview().due(now);
+                const bool scope = t.monitor->scope().supported() && t.monitor->scope().due(now);
+                if (image || scope) {
+                    jobs.push_back({t.monitor, t.format, t.index, glitch_.load(), image, scope});
                 }
             }
         }
         for (const auto& job : jobs) {
+            if (job.scope) {
+                ScopeSource& src = scopeSources[job.monitor->id()];
+                const VideoFormat& f = job.format;
+                if (!src.generator || src.format.width != f.width || src.format.height != f.height ||
+                    src.format.interlaced != f.interlaced) {
+                    src.format = f;
+                    src.generator =
+                        std::make_unique<PixelPatternGenerator>(f.pixel, f.width, f.height, f.interlaced);
+                    src.frame.assign(src.generator->frameBytes(), 0);
+                }
+                const double now = job.monitor->clockNow();
+                src.generator->render(src.frame.data(), now);
+                const uint32_t lines = src.generator->linesPerFrame();
+                if (levelFault_) {
+                    drawLevelFaultsRfc4175(src.frame.data(), f.width, lines);
+                }
+                ScopeFrame frame;
+                frame.layout = ScopeLayout::Rfc4175Ycbcr422_10;
+                frame.width = f.width;
+                frame.height = lines;
+                frame.data = src.frame.data();
+                job.monitor->scope().process(frame, f.color, now);
+            }
+            if (!job.image) {
+                continue;
+            }
             auto& preview = job.monitor->videoPreview();
             const PreviewSettings settings = preview.settings();
             const double now = job.monitor->clockNow();

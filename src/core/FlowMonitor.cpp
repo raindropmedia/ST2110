@@ -655,6 +655,7 @@ json FlowMonitor::videoSnapshot(const SnapshotData& d, double windowSec) const {
                                      {"pgroupPixels", pf.pgroupPixels()},
                                      {"bytesPerPixel", pf.bytesPerPixel()},
                                      {"previewSupported", pf.isDefault()}}},
+                {"scopeSupported", scope_.supported()},
                 {"color", colorToJson(v.format.color)},
                 {"packing", packingName(v.packing)},
                 {"payloadType", v.payloadType},
@@ -740,6 +741,7 @@ json FlowMonitor::ndiSnapshot(const SnapshotData& d, double windowSec) const {
     out["source"] = config_.ndi->source;
     out["url"] = config_.ndi->url.empty() ? json(nullptr) : json(config_.ndi->url);
     out["previewSupported"] = previewSupported_.load();
+    out["scopeSupported"] = scope_.supported();
     return out;
 }
 

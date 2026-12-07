@@ -1,6 +1,8 @@
 #include "demo/DemoNdiStream.h"
 
 #include "core/Preview.h"
+#include "core/TestSignal.h"
+#include "core/VideoScope.h"
 
 #include <chrono>
 #include <cstring>
@@ -15,17 +17,52 @@ constexpr uint32_t kSampleRate = 48000;
 constexpr uint16_t kChannels = 2;
 } // namespace
 
-DemoNdiStream::DemoNdiStream(std::shared_ptr<FlowMonitor> monitor, const std::atomic<bool>* glitch)
-    : monitor_(std::move(monitor)), glitch_(glitch) {
+DemoNdiStream::DemoNdiStream(std::shared_ptr<FlowMonitor> monitor, const std::atomic<bool>* glitch,
+                             const std::atomic<bool>* levelFault)
+    : monitor_(std::move(monitor)), glitch_(glitch), levelFault_(levelFault) {
     monitor_->setPreviewSupported(true);
+    monitor_->scope().setSupported(true);
     monitor_->audioPreview().configure(kSampleRate, kChannels);
     thread_ = std::thread([this] { run(); });
+    scopeThread_ = std::thread([this] { runScope(); });
 }
 
 DemoNdiStream::~DemoNdiStream() {
     stop_ = true;
     if (thread_.joinable()) {
         thread_.join();
+    }
+    if (scopeThread_.joinable()) {
+        scopeThread_.join();
+    }
+}
+
+void DemoNdiStream::runScope() {
+    // Eigener Thread: die Auswertung eines 1080p-Bildes dauert länger als eine Bildperiode.
+    constexpr uint32_t kWidth = 1920;
+    constexpr uint32_t kHeight = 1080;
+    PlanarPatternGenerator generator(kWidth, kHeight, false, 8);
+    std::vector<uint16_t> y(generator.lumaSamples()), cb(generator.chromaSamples()),
+        cr(generator.chromaSamples());
+    std::vector<uint8_t> uyvy(static_cast<size_t>(kWidth) * 2 * kHeight);
+    const ColorInfo color = ndiColorInfo(kWidth, kHeight, false);
+    while (!stop_) {
+        const double now = monitor_->clockNow();
+        if (!monitor_->scope().due(now)) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(5));
+            continue;
+        }
+        generator.render(y.data(), cb.data(), cr.data(), now);
+        planarToUyvy8(y.data(), cb.data(), cr.data(), kWidth, kHeight, 8, uyvy.data(), kWidth * 2);
+        if (levelFault_ != nullptr && levelFault_->load()) {
+            drawLevelFaultsUyvy8(uyvy.data(), kWidth, kHeight);
+        }
+        ScopeFrame frame;
+        frame.layout = ScopeLayout::Uyvy8;
+        frame.width = kWidth;
+        frame.height = kHeight;
+        frame.data = uyvy.data();
+        monitor_->scope().process(frame, color, now);
     }
 }
 

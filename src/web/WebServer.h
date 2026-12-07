@@ -30,6 +30,12 @@ namespace st2110 {
 //                                        Vorschaubild als JPEG; wartet bis 250 ms auf ein Bild neuer als n.
 //                                        Kopfzeilen X-Preview-Width/-Height/-Sequence/-Age-Ms, 204 bis zum
 //                                        ersten Bild. Ein Abruf hält die Vorschau 3 s lang aktiv.
+//   GET    /api/scope?flow=v1&views=luma,vector&line=-1&gain=1&fps=5&after=n
+//                                        Waveform und Vektorskop (ADR 0013): Intensitätsbilder (8 Bit) aller
+//                                        Darstellungen hintereinander; Lage, Größen, Farbangaben und
+//                                        Pegelprüfung in der Kopfzeile X-Scope-Info (JSON). Long Polling wie
+//                                        die Vorschau, 204 bis zur ersten Auswertung, 409 ohne Messbilder der
+//                                        Quelle.
 //   GET    /api/preview/audio?flow=a1&from=n&pair=0  Ton ab Abtastwert n (16 Bit stereo LE, Kopfzeilen
 //                                        X-Audio-Start/-Frames/-Rate/-Channels/-Peaks)
 //   GET    /api/tx                       Testsender: Sendeport, Höchstzahl, Einträge mit Zustand

@@ -248,6 +248,10 @@ TEST_CASE("Flow: Snapshot nennt die Farbangaben") {
     color = hub.snapshot("v2")["flow"]["video"]["color"];
     CHECK(color["name"] == "BT709 SDR NARROW");
     CHECK(color["colorimetryGiven"] == false);
+    // Messbilder meldet erst die Quelle an
+    CHECK(hub.snapshot("v1")["flow"]["video"]["scopeSupported"] == false);
+    hub.flow("v1")->scope().setSupported(true);
+    CHECK(hub.snapshot("v1")["flow"]["video"]["scopeSupported"] == true);
 }
 
 TEST_CASE("Hub: Snapshot ohne Auswahl zeigt den ersten Flow, unbekannte ID keinen") {
