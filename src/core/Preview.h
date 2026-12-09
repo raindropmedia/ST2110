@@ -50,6 +50,12 @@ bool convertPlanarToRgb(const uint16_t* y, const uint16_t* cb, const uint16_t* c
                         uint32_t height, bool chromaHalfWidth, bool rgb, int depth, bool field,
                         uint32_t maxWidth, PreviewImage& out);
 
+// Wandelt ein NDI-Bild (vom SDK als UYVY 8 Bit 4:2:2 oder BGRA geliefert) nach RGB und verkleinert durch
+// Auslassen auf höchstens maxWidth. fourcc: "UYVY" (Cb Y0 Cr Y1 je Pixelpaar, BT.709 begrenzter Bereich),
+// "BGRA"/"BGRX" (B G R A). stride in Byte. Liefert false bei anderen Formaten oder ungültigen Angaben.
+bool convertNdiToRgb(const char* fourcc, const uint8_t* data, size_t stride, uint32_t width, uint32_t height,
+                     uint32_t maxWidth, PreviewImage& out);
+
 // Testbild für die Demo: Farbbalken (75 %), Grautreppe, bewegtes Quadrat; variant verschiebt den
 // Farbton (unterscheidbare Kameras), glitch zeichnet schwarze Störzeilen (Paketverlust).
 void renderTestPattern(PreviewImage& out, uint32_t width, uint32_t height, double timeSec, int variant,

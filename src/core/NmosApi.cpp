@@ -201,11 +201,25 @@ std::string NmosApi::senderUuid(const std::string& txId) const {
     return makeUuid("sender:" + config_.seed + ":" + txId);
 }
 
+// NDI-Sender kennt NMOS nicht (kein RTP, keine SDP): sie erscheinen nicht als Sender.
+std::vector<TxEntryInfo> NmosApi::senderList() const {
+    std::vector<TxEntryInfo> out;
+    if (testSender_ == nullptr) {
+        return out;
+    }
+    for (auto& info : testSender_->list()) {
+        if (!info.flow.ndi) {
+            out.push_back(std::move(info));
+        }
+    }
+    return out;
+}
+
 std::optional<TxEntryInfo> NmosApi::findSender(const std::string& uuid) const {
     if (testSender_ == nullptr) {
         return std::nullopt;
     }
-    for (const auto& info : testSender_->list()) {
+    for (const auto& info : senderList()) {
         if (senderUuid(info.id) == uuid) {
             return info;
         }
@@ -259,7 +273,7 @@ json NmosApi::devicesJson() {
                           {"type", std::string("urn:x-nmos:control:sr-ctrl/") + kConnVersion}}});
     if (testSender_ != nullptr) {
         json senders = json::array();
-        for (const auto& info : testSender_->list()) {
+        for (const auto& info : senderList()) {
             senders.push_back(senderUuid(info.id));
         }
         json d{{"id", txDeviceId_},
@@ -299,7 +313,7 @@ json NmosApi::sourcesJson() {
     if (testSender_ == nullptr) {
         return out;
     }
-    for (const auto& info : testSender_->list()) {
+    for (const auto& info : senderList()) {
         const auto& f = info.flow;
         json s{{"id", makeUuid("source:" + config_.seed + ":" + info.id)},
                {"label", f.label},
@@ -333,7 +347,7 @@ json NmosApi::flowsJson() {
     if (testSender_ == nullptr) {
         return out;
     }
-    for (const auto& info : testSender_->list()) {
+    for (const auto& info : senderList()) {
         const auto& f = info.flow;
         json j{{"id", makeUuid("flow:" + config_.seed + ":" + info.id)},
                {"label", f.label},
@@ -410,7 +424,7 @@ json NmosApi::senderJson(const TxEntryInfo& info) {
 json NmosApi::sendersJson() {
     json out = json::array();
     if (testSender_ != nullptr) {
-        for (const auto& info : testSender_->list()) {
+        for (const auto& info : senderList()) {
             out.push_back(senderJson(info));
         }
     }
@@ -804,7 +818,7 @@ NmosResponse NmosApi::connectionApi(const std::string& method, const std::vector
     if (p.size() == 2) {
         json ids = json::array();
         if (senders && testSender_ != nullptr) {
-            for (const auto& i : testSender_->list()) {
+            for (const auto& i : senderList()) {
                 ids.push_back(senderUuid(i.id) + "/");
             }
         } else if (!senders) {

@@ -4,6 +4,7 @@
 #include "core/AudioPacketAnalyzer.h"
 #include "core/HbrmtAnalyzer.h"
 #include "core/JxsAnalyzer.h"
+#include "core/NdiAnalyzer.h"
 #include "core/Options.h"
 #include "core/Preview.h"
 #include "core/PtpMonitor.h"
@@ -86,6 +87,14 @@ class FlowMonitor {
     void onHbrmtPacket(const uint8_t* rtp, size_t size);
     // ST 2110-22 (JPEG XS): ein RTP-Paket ab dem RTP-Header mit Ankunftszeit (MTL st22_rx, Patch 0004).
     void onJxsPacket(const uint8_t* rtp, size_t size, uint64_t arrivalNs, bool hwTimestamp);
+
+    // NDI (SDK-Empfänger): ein Bild, ein Tonblock, Zähler des Empfängers und Byte-Zähler der
+    // Netzwerkschnittstelle. wallNs: lokale Uhr (UTC, ns seit 1970) für den Vergleich mit dem
+    // Sendezeitstempel.
+    void onNdiVideo(const NdiVideoReport& report, int64_t wallNs);
+    void onNdiAudio(const NdiAudioReport& report, int64_t wallNs);
+    void onNdiPerformance(const NdiPerformance& performance);
+    void onNdiInterfaceBytes(uint64_t rxBytes, uint64_t txBytes);
 
     void setCounters(const StreamCounters& counters);
     void addEvent(const std::string& level, const std::string& text);
@@ -172,6 +181,7 @@ class FlowMonitor {
         std::optional<AncAnalyzer> anc;
         std::optional<HbrmtAnalyzer> hbrmt;
         std::optional<JxsAnalyzer> jxs;
+        std::optional<NdiAnalyzer> ndi;
         double ancNow = 0;
     };
 
@@ -184,6 +194,7 @@ class FlowMonitor {
     nlohmann::json ancSnapshot(const SnapshotData& d, double windowSec) const;
     nlohmann::json hbrmtSnapshot(const SnapshotData& d, double windowSec) const;
     nlohmann::json jxsSnapshot(const SnapshotData& d, double windowSec) const;
+    nlohmann::json ndiSnapshot(const SnapshotData& d, double windowSec) const;
     nlohmann::json countersJson(const StreamCounters& counters) const;
     nlohmann::json countersDelta(const StreamCounters& now, const StreamCounters& before) const;
     nlohmann::json profileToJson(const PacketProfile& profile) const;
@@ -214,6 +225,7 @@ class FlowMonitor {
 
     std::unique_ptr<HbrmtAnalyzer> hbrmtAnalyzer_;
     std::unique_ptr<JxsAnalyzer> jxsAnalyzer_;
+    std::unique_ptr<NdiAnalyzer> ndiAnalyzer_;
     std::unique_ptr<AncAnalyzer> ancAnalyzer_;
     std::optional<AncAnalyzer::Level> ancLastLevel_;
 

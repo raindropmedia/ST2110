@@ -59,6 +59,7 @@ horizontales Scrollen.
 | `src/mtl/` | `MtlSource`: MTL-Instanz, je Flow `st20_rx`/`st30_rx` mit Timing-Parser, Paket-Rückruf, PTP, Zähler, `st40_rx` (ANC, Frame-Ebene), `st20_rx` auf RTP-Ebene für ST 2022-6 (Abholthread), `st22_rx` für JPEG XS (Paket-Rückruf von Patch 0004); `PreviewWorker` wandelt Vorschaubilder außerhalb des Datenpfads; Testsender als dritter Port (`TxSession`, `st20p_tx`/`st30p_tx`, `st20_tx`, `st22_tx` mit SVT-JPEG-XS) |
 | `src/discovery/` | `Discovery`: AF_PACKET-Mitschnitt und SAP-Empfang auf einer Kernel-Schnittstelle (nur Linux) |
 | `src/nmos/` | `NmosServer` (HTTP für `NmosApi`), `MdnsResponder` (DNS-SD-Ankündigung `_nmos-node._tcp`); die Logik steht ohne Sockets in `src/core/NmosApi`, `DnsSd`, `Uuid` (ADR 0011) |
+| `src/ndi/` | `NdiSystem`: Quellensuche, Empfänger und Testsender über das NDI SDK 6 (nur mit SDK, `ST2110_WITH_NDI`; ohne SDK ein Stub); die Messung steht ohne SDK in `src/core/NdiAnalyzer` (ADR 0012) |
 | `src/jxs/` | `JxsEncoder`: Rahmen um den SVT-JPEG-XS-Encoder (nur mit pkg-config `SvtJpegxs`, `ST2110_WITH_SVT_JPEGXS`; `scripts/install-svt-jpegxs.sh`) |
 | `src/demo/` | `DemoSource`: synthetische Flows mit umschaltbaren Störungen, simulierte Erkennung und SAP; `DemoTxBackend` (Testsender ohne Senden), `DemoSystemProbe` (feste Beispieldaten für System-Tab und Tests); die Demo enthält je einen ANC- und ST-2022-6-Flow |
 | `src/web/` | `WebServer`: statische Dateien und JSON-API |
@@ -128,5 +129,6 @@ horizontales Scrollen.
 - MTL liefert keine Grandmaster-Kennung, Domäne oder Pfadverzögerung; dafür ggf. `pmc` (linuxptp) im VF-Betrieb.
 - NMOS (`--nmos`, IS-04/IS-05 ohne Registry, ADR 0011) und ST 2110-22 sind gebaut, aber nicht gegen einen echten Controller bzw. auf Hardware geprüft; pcap-Mitschnitt fehlt. ST 2110-40 und ST 2022-6 (Empfang und Testsender) sind gebaut und in der
   Demo geprüft, aber noch nicht auf Hardware (ADR 0008).
+- NDI (SDK 6, ADR 0012) ist gebaut, die SDK-Anbindung (`src/ndi/NdiSource.cpp`) aber nie gegen die echte Bibliothek gelaufen (nur Syntaxprüfung gegen eine Attrappe); auf dem Messrechner bauen und prüfen.
 - Erkennung an einem echten Spiegelport mit mehreren Video-Flows prüfen (Rahmenverluste beim Mitlesen).
 - Web-Oberfläche ohne Anmeldung.

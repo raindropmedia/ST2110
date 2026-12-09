@@ -186,6 +186,8 @@ DemoSource::DemoSource(const Options& options, MonitorHub& hub) : hub_(hub) {
         spec(Media::Video,
              "239.100.0.53:20000,format=1920x1080i50,sampling=YCbCr-4:2:2,depth=8,name=Kamera 8 Bit"),
     };
+    hub_.setNdiSources({{"DEMO-PC (Kamera NDI)", ""}, {"DEMO-PC (Grafik NDI)", "192.168.1.77:5961"}}, true,
+                       "Demo: simulierte NDI-Quellen");
     for (const auto& flow : options.flows) {
         std::string error;
         addFlow(flow, error);
@@ -223,6 +225,10 @@ std::string DemoSource::addFlow(const FlowConfig& flow, std::string& error) {
         return {};
     }
     std::lock_guard lock(mutex_);
+    if (flow.ndi) { // NDI: eigener Strom, nicht im simulierten ST-2110-Netz
+        ndiStreams_.push_back(std::make_unique<DemoNdiStream>(monitor, &glitch_));
+        return monitor->id();
+    }
     // Läuft der Flow schon im simulierten Netz, nur den Monitor anhängen.
     for (auto& g : generators_) {
         if (!g->monitor && g->config.primary().ip == flow.primary().ip &&
@@ -259,6 +265,12 @@ void DemoSource::updatePreviewTargets() {
 bool DemoSource::removeFlow(const std::string& id, std::string& error) {
     {
         std::lock_guard lock(mutex_);
+        for (auto it = ndiStreams_.begin(); it != ndiStreams_.end(); ++it) {
+            if ((*it)->flowId() == id) {
+                ndiStreams_.erase(it);
+                break;
+            }
+        }
         for (auto it = generators_.begin(); it != generators_.end(); ++it) {
             if ((*it)->monitor && (*it)->monitor->id() == id) {
                 const bool background =
