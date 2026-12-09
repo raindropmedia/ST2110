@@ -278,6 +278,7 @@ table.kv th, table.kv td { padding: 4px 6px; border-bottom: 1px solid var(--grid
 table.kv th { color: var(--muted); font-weight: 500; font-size: 12px; width: 38%; white-space: nowrap; }
 table.kv td { font-family: var(--mono); font-size: 12.5px; overflow-wrap: anywhere; white-space: pre-line; }
 table.kv td.bad { color: var(--failed); }
+table.kv td.warn { color: var(--wide); }
 .nic-head { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 10px; }
 .nic-head h3 { margin: 0; }
 .nic .grid.two { margin-top: 0; }

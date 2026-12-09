@@ -144,3 +144,9 @@ Aus dem Quelltext von MTL v26.09 abgeleitet, auf Hardware und gegen EBU LIST zu 
    Laufzeit (ST 2022-7) kann daran scheitern, obwohl der Sender korrekt ist.
 5. **PTP-Zustand.** „Eingerastet“ heißt hier: die letzten 8 Korrekturen unter 1 µs. Schwelle an die
    gemessene Streuung anpassen.
+6. **Pegelprüfung nach EBU R 103 (ADR 0013).** Grenzen nach R 103 v3.0 (2020): Y′, R′, G′ und B′ je 10 Bit 20 … 984
+   (≈ −5 … 105 %); die frühere Y′-Grenze −1 … 103 % aus v1.1 gilt nicht mehr. Urteil ab mehr als 1 % der Bildfläche
+   für 2 s, ohne Tiefpass (R 103 v1.1 nennt einen, die Geräte setzen ihn unterschiedlich um). Mit einem Referenzgerät
+   (PRISM, QxL) an denselben Bildern vergleichen: Flächenanteil, Kantenfehler bei 4:2:2, Wirkung eines Filters. Die
+   Dauerprüfung läuft auf dem Messrechner mit nice 10; erreichte Rate (`checkedFps`, `skippedFrames`) bei mehreren
+   1080p- und UHD-Flows festhalten.

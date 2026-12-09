@@ -303,3 +303,48 @@ TEST_CASE("ST 2110-10: Verluste und fremde SSRC lassen die Prüfung fehlschlagen
     }
     CHECK(failed >= 2);
 }
+
+TEST_CASE("Flow: Pegelprüfung nach EBU R 103 im Snapshot, Bericht und als Ereignis") {
+    double t = 0;
+    std::vector<std::string> events;
+    FlowMonitor flow(
+        videoFlow(false),
+        [&](const std::string&, const std::string& level, const std::string& text) {
+            events.push_back(level + ": " + text);
+        },
+        [&] { return t; });
+    // Ohne Messbilder der Quelle prüft der Flow nicht
+    CHECK_FALSE(flow.levelCheckStart(0));
+    CHECK(flow.snapshot()["levelCheck"]["supported"] == false);
+    flow.scope().setSupported(true);
+
+    LevelStats bad;
+    bad.pixels = 1000;
+    bad.gamutErrors = 50; // 5 % der Fläche
+    for (int i = 0; i <= 30; ++i) {
+        t = i * 0.1;
+        REQUIRE(flow.levelCheckStart(t));
+        flow.addLevelCheck(bad, t);
+    }
+    flow.levelCheckSkipped();
+    auto check = flow.snapshot()["levelCheck"];
+    CHECK(check["supported"] == true);
+    CHECK(check["verdict"] == "failed");
+    CHECK(check["gamut"]["active"] == true);
+    CHECK(check["total"]["checkedFrames"] == 31);
+    CHECK(check["total"]["skippedFrames"] == 1);
+    CHECK(flow.summary()["levelVerdict"] == "failed");
+    bool warned = false;
+    for (const auto& e : events) {
+        warned = warned || e.find("Gamut") != std::string::npos;
+    }
+    CHECK(warned);
+    CHECK(flow.takeIntervalRecord()["levelCheck"]["gamutFrames"] == 31);
+    CHECK(flow.summaryRecord()["levelCheck"]["verdict"] == "failed");
+
+    // Ton kennt keine Pegelprüfung
+    FlowMonitor audio(audioFlow(), {}, [&] { return t; });
+    CHECK_FALSE(audio.levelCheckStart(t));
+    CHECK(audio.snapshot()["levelCheck"].is_null());
+    CHECK_FALSE(audio.takeIntervalRecord().contains("levelCheck"));
+}

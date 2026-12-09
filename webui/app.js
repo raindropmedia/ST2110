@@ -165,6 +165,7 @@
       snap.hbrmt = f && f.hbrmt ? f.hbrmt : null;
       snap.jxs = f && f.jxs ? f.jxs : null;
       snap.ndi = f && f.ndi ? f.ndi : null;
+      snap.levels = f && f.levelCheck && f.levelCheck.supported && f.levelCheck.enabled ? f.levelCheck : null;
       snap.counters = { video: f && f.kind === 'video' ? f.counters : null, audio: f && f.kind === 'audio' ? f.counters : null };
       updateRates(snap);
       state.snap = snap;
@@ -283,6 +284,7 @@
     if (s.jxs) chips.push(chip(s.jxs.verdict ? plainClass[s.jxs.verdict] : '', 'JPEG XS', s.jxs.verdict ? plainVerdict[s.jxs.verdict] : '–'));
     if (s.ndi) chips.push(chip(s.ndi.verdict ? plainClass[s.ndi.verdict] : '', 'NDI', s.ndi.verdict ? plainVerdict[s.ndi.verdict] : '–'));
     if (s.hbrmt) chips.push(chip(s.hbrmt.verdict ? plainClass[s.hbrmt.verdict] : '', 'ST 2022-6', s.hbrmt.verdict ? plainVerdict[s.hbrmt.verdict] : '–'));
+    if (s.levels) chips.push(chip(levelClass(s.levels), 'Pegel', levelText(s.levels)));
     if (s.ptpEnabled || s.demo) {
       const off = s.ptp.lastDeltaNs;
       chips.push(chip(s.ptp.state, 'PTP', `${ptpLabel[s.ptp.state]}${off !== null ? ' · ' + fmt(off, 0) + ' ns' : ''}`));
@@ -310,6 +312,18 @@
     state.lastEventCount = n;
     const errors = (s.events || []).slice(0, Math.max(0, n - state.seenEvents)).filter(e => e.level !== 'info').length;
     $('eventBadge').textContent = state.tab === 'events' || !errors ? '' : String(errors);
+  }
+
+  // Dauerprüfung der Pegel nach EBU R 103 (ADR 0013)
+  function levelClass(l) { return l.verdict === 'failed' ? 'failed' : l.verdict === 'passed' ? 'narrow' : ''; }
+  function levelText(l) {
+    if (!l.verdict) return '–';
+    if (l.verdict === 'passed') return 'R 103 eingehalten';
+    const bad = [];
+    if (l.gamut.active) bad.push('Gamut');
+    if (l.luma.active) bad.push('Y′');
+    if (l.reserved.active) bad.push('Sperrwerte');
+    return bad.join(', ');
   }
 
   function chip(cls, label, value) {
@@ -362,6 +376,17 @@
           ['Pakete/200 ms', a ? fmt(a.packets, 0) : '–'],
         ]));
       }
+    }
+    if (s.levels) {
+      const l = s.levels;
+      const pct = (v) => fmt(v, v < 10 ? 2 : 1) + ' %';
+      tiles.push(tile(levelClass(l), 'Pegel · EBU R 103', levelText(l), [
+        ['Gamut', l.last ? pct(l.last.gamutAreaPct) : '–'],
+        ['Y′', l.last ? pct(l.last.lumaAreaPct) : '–'],
+        ['Y′ min/max', l.last ? `${fmt(l.last.lumaMinPct, 0)}/${fmt(l.last.lumaMaxPct, 0)} %` : '–'],
+        ['Sperrwerte', l.last ? fmt(l.last.reservedCodes, 0) : '–'],
+        ['Geprüft', `${fmt(l.checkedFps, 1)}/s`],
+      ]));
     }
     const ptp = s.ptp;
     tiles.push(tile(ptp.state, 'PTP', ptpLabel[ptp.state], [
@@ -1942,8 +1967,8 @@
   const scope = { run: 0, key: '', seq: 0, info: null, wave: null, waveView: 'luma', vector: null, shown: [], size: '',
                   thumbRun: 0, thumbKey: '', thumbSeq: 0, thumb: null, thumbRect: null };
   const scopeWaveText = {
-    luma: ['Luma-Waveform', 'Y′ in % (links) und mV (rechts, 700 mV = 100 %); gestrichelt: Grenzen EBU R 103 für Y′ (−1 % / 103 %)'],
-    ycbcrParade: ['Y′CbCr-Parade', 'Y′, Cb und Cr nebeneinander; Y′ in %, Cb/Cr mit Mittellinie 0 und Rand ±0,5; gestrichelt: EBU R 103 für Y′'],
+    luma: ['Luma-Waveform', 'Y′ in % (links) und mV (rechts, 700 mV = 100 %); gestrichelt: Grenzen EBU R 103 v3 (−5 % / 105 %)'],
+    ycbcrParade: ['Y′CbCr-Parade', 'Y′, Cb und Cr nebeneinander; Y′ in %, Cb/Cr mit Mittellinie 0 und Rand ±0,5; gestrichelt: EBU R 103 v3 für Y′ (−5 % / 105 %)'],
     rgbParade: ['RGB-Parade', 'R′, G′ und B′ nebeneinander in %; gestrichelt: Gamutgrenzen EBU R 103 (−5 % / 105 %)'],
     rgbOverlay: ['RGB-Overlay', 'R′, G′ und B′ übereinander (gleiche Pegel erscheinen weiß); gestrichelt: Gamutgrenzen EBU R 103 (−5 % / 105 %)'],
   };
@@ -1967,7 +1992,39 @@
     return 'Für diesen Flow liefert die Quelle noch keine Messbilder; Anbindung an MTL folgt (ADR 0013)';
   }
 
+  function renderLevelCheck(s) {
+    const l = s.flow ? s.flow.levelCheck : null;
+    if (!l || !l.supported) {
+      $('levelCheckInfo').textContent = 'für diesen Flow nicht verfügbar';
+      kv($('levelCheck'), []);
+      return;
+    }
+    if (!l.enabled) {
+      $('levelCheckInfo').textContent = 'aus (--level-check off)';
+      kv($('levelCheck'), []);
+      return;
+    }
+    const lim = l.limits;
+    $('levelCheckInfo').textContent = `Fehler ab ${fmt(lim.areaPct, 1)} % der Bildfläche für ${fmt(lim.minDurationSec, 1)} s, ` +
+      `Sperrwerte ab einem Bildpunkt; ${lim.fps ? 'höchstens ' + fmt(lim.fps, 1) + ' Bilder/s' : 'jedes Bild'}, ${lim.threads} Threads`;
+    const t = l.total;
+    const ago = (k) => k.lastViolationAgoSec === null ? 'nie' : `vor ${fmtDuration(k.lastViolationAgoSec)}`;
+    const state = (k) => k.active ? 'Fehler' : 'in Ordnung';
+    const checked = t.checkedFrames + t.skippedFrames;
+    kv($('levelCheck'), [
+      ['Urteil', l.verdict === 'failed' ? 'nicht eingehalten' : l.verdict === 'passed' ? 'eingehalten' : '–', l.verdict === 'failed' ? 'bad' : ''],
+      ['Gamut R′G′B′', `${state(l.gamut)} · ${fmt(l.gamut.violatingFrames, 0)} Bilder über der Grenze, zuletzt ${ago(l.gamut)}`, l.gamut.active ? 'bad' : ''],
+      ['Y′', `${state(l.luma)} · ${fmt(l.luma.violatingFrames, 0)} Bilder über der Grenze, zuletzt ${ago(l.luma)}`, l.luma.active ? 'bad' : ''],
+      ['Sperrwerte', `${state(l.reserved)} · ${fmt(l.reserved.violatingFrames, 0)} Bilder, zuletzt ${ago(l.reserved)}`, l.reserved.active ? 'bad' : ''],
+      ['Größte Fläche Gamut / Y′', `${fmt(t.maxGamutAreaPct, 2)} % / ${fmt(t.maxLumaAreaPct, 2)} %`],
+      ['Geprüft', `${fmt(l.checkedFps, 1)} Bilder/s · ${fmt(t.checkedFrames, 0)} Bilder`],
+      ['Ausgelassen (Threads belegt)', `${fmt(t.skippedFrames, 0)}${checked ? ` (${fmt(100 * t.skippedFrames / checked, 1)} %)` : ''}`,
+       t.skippedFrames > t.checkedFrames ? 'warn' : ''],
+    ]);
+  }
+
   function renderScope(s) {
+    renderLevelCheck(s);
     const supported = scopeSupported(s);
     const kind = s.flow ? s.flow.kind : '';
     $('scopeSource').textContent = !s.flow ? '' : kind === 'ndi'
@@ -2291,10 +2348,10 @@
         }
       }
     }
-    // Grenzen nach EBU R 103: Y′ −1 … 103 %, R′G′B′ −5 … 105 %
+    // Grenzen nach EBU R 103 v3 (2020): Y′, R′, G′ und B′ je −5 … 105 % (10 Bit 20 … 984)
     c.strokeStyle = 'rgba(245,158,11,0.8)';
     c.setLineDash([6 * dpr, 4 * dpr]);
-    const limits = view === 'rgbParade' || view === 'rgbOverlay' ? [-5, 105] : [-1, 103];
+    const limits = [-5, 105];
     for (const p of limits) hline(yOf(p), pad.l, view === 'ycbcrParade' ? pad.l + sw : pad.l + pw);
     c.setLineDash([]);
     if (parade) {
@@ -2380,9 +2437,9 @@
     const count = (n, ppmValue) => `${fmt(n, 0)} (${fmt(ppmValue, ppmValue < 10 ? 2 : 0)} ppm)`;
     const rows = [
       ['Y′ kleinster / größter Wert', `${fmt(l.lumaMinPct, 1)} % / ${fmt(l.lumaMaxPct, 1)} %`,
-       l.lumaMinPct < -1 || l.lumaMaxPct > 103 ? 'bad' : ''],
+       l.lumaR103Errors ? 'bad' : ''],
       ['Gamut R′G′B′ außerhalb −5 … 105 % (EBU R 103)', count(l.gamutErrors, l.gamutErrorPpm), l.gamutErrors ? 'bad' : ''],
-      ['Y′ außerhalb −1 … 103 % (EBU R 103)', count(l.lumaR103Errors, l.lumaR103ErrorPpm), l.lumaR103Errors ? 'bad' : ''],
+      ['Y′ außerhalb −5 … 105 % (EBU R 103)', count(l.lumaR103Errors, l.lumaR103ErrorPpm), l.lumaR103Errors ? 'bad' : ''],
     ];
     if (info.range !== 'FULL') {
       rows.push(['Y′ außerhalb 16 … 235 (Y′CbCr)', count(l.lumaOutside, l.lumaOutsidePpm), l.lumaOutside ? 'bad' : '']);

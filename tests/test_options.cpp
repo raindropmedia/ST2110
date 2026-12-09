@@ -430,3 +430,41 @@ TEST_CASE("Optionen: NMOS und Registry") {
     REQUIRE(automatic.options.has_value());
     CHECK(automatic.options->nmosRegistry == "auto");
 }
+
+TEST_CASE("Pegelprüfung: Vorgaben, Rate, aus und Grenzen") {
+    auto result = parseOptions(baseArgs());
+    REQUIRE(result.options);
+    CHECK(result.options->levels.enabled);
+    CHECK(result.options->levels.fps == 0);
+    CHECK(result.options->levels.threads == 2);
+    CHECK(result.options->levels.areaPct == 1.0);
+    CHECK(result.options->levels.minDurationSec == 2.0);
+
+    auto args = baseArgs();
+    args.insert(args.end(), {"--level-check", "12,5", "--level-threads", "6", "--level-area-pct", "0.5",
+                             "--level-min-sec", "5"});
+    result = parseOptions(args);
+    REQUIRE(result.options);
+    CHECK(result.errors.empty());
+    CHECK(result.options->levels.fps == doctest::Approx(12.5));
+    CHECK(result.options->levels.threads == 6);
+    CHECK(result.options->levels.areaPct == doctest::Approx(0.5));
+    CHECK(result.options->levels.minDurationSec == doctest::Approx(5));
+
+    args = baseArgs();
+    args.insert(args.end(), {"--level-check", "off"});
+    result = parseOptions(args);
+    REQUIRE(result.options);
+    CHECK_FALSE(result.options->levels.enabled);
+
+    for (const auto& [option, value] :
+         std::vector<std::pair<std::string, std::string>>{{"--level-check", "0"},
+                                                          {"--level-threads", "0"},
+                                                          {"--level-area-pct", "120"},
+                                                          {"--level-check", "x"}}) {
+        args = baseArgs();
+        args.insert(args.end(), {option, value});
+        result = parseOptions(args);
+        CHECK_MESSAGE(!result.errors.empty(), std::string(option + " " + value));
+    }
+}

@@ -87,8 +87,8 @@ json flowAddressToJson(const FlowAddress& f) {
     return out;
 }
 
-FlowMonitor::FlowMonitor(FlowConfig config, EventSink sink, Clock clock)
-    : config_(std::move(config)), sink_(std::move(sink)), clock_(std::move(clock)) {
+FlowMonitor::FlowMonitor(FlowConfig config, EventSink sink, Clock clock, LevelLimits levels)
+    : config_(std::move(config)), sink_(std::move(sink)), clock_(std::move(clock)), levels_(levels) {
     if (!clock_) {
         const auto start = std::chrono::steady_clock::now();
         clock_ = [start] {
@@ -127,6 +127,26 @@ FlowMonitor::FlowMonitor(FlowConfig config, EventSink sink, Clock clock)
 void FlowMonitor::addEvent(const std::string& level, const std::string& text) {
     std::lock_guard lock(mutex_);
     addEventLocked(level, text);
+}
+
+bool FlowMonitor::levelCheckStart(double now) {
+    if (!levelCheckApplies()) {
+        return false;
+    }
+    std::lock_guard lock(mutex_);
+    return levels_.start(now);
+}
+
+void FlowMonitor::addLevelCheck(const LevelStats& stats, double now) {
+    std::lock_guard lock(mutex_);
+    for (const LevelEvent& e : levels_.add(stats, now)) {
+        addEventLocked(e.level, e.text);
+    }
+}
+
+void FlowMonitor::levelCheckSkipped() {
+    std::lock_guard lock(mutex_);
+    levels_.skipped();
 }
 
 void FlowMonitor::addEventLocked(const std::string& level, const std::string& text) {
@@ -523,6 +543,7 @@ void FlowMonitor::reset() {
     }
     videoSkew_.resetTotals();
     videoPackets_ = videoSwPackets_ = audioPackets_ = audioSwPackets_ = 0;
+    levels_.reset();
 }
 
 json FlowMonitor::profileToJson(const PacketProfile& profile) const {
@@ -862,6 +883,7 @@ json FlowMonitor::summary() {
         {"flows", flows},
         {"verdict", verdicts},
         {"rates", ratesJson(counters_)},
+        {"levelVerdict", levelCheckApplies() ? levels_.verdict() : json(nullptr)},
         {"packets", counters_.any ? json(c.received) : json(nullptr)},
         {"lost", counters_.any ? json(std::max(c.lost, c.paths[0].lost + c.paths[1].lost)) : json(nullptr)},
         {"unrecovered", counters_.any ? json(c.unrecovered) : json(nullptr)},
@@ -942,6 +964,10 @@ json FlowMonitor::snapshot(double windowSec) {
             d->ndi = *ndiAnalyzer_;
         }
         d->ancNow = now();
+        if (config_.video || config_.ndi) {
+            d->levelCheck = levels_.toJson(now());
+            d->levelCheck["supported"] = scope_.supported();
+        }
     }
     return json{
         {"id", config_.id},
@@ -955,6 +981,7 @@ json FlowMonitor::snapshot(double windowSec) {
         {"ndi", config_.ndi ? ndiSnapshot(*d, windowSec) : json(nullptr)},
         {"counters", d->counters.any ? countersJson(d->counters.current) : json(nullptr)},
         {"rates", ratesJson(d->counters)},
+        {"levelCheck", d->levelCheck.is_null() ? json(nullptr) : d->levelCheck},
     };
 }
 
@@ -1020,6 +1047,9 @@ json FlowMonitor::takeIntervalRecord() {
         out["counters"] = countersDelta(counters_.current, counters_.lastInterval);
         counters_.lastInterval = counters_.current;
     }
+    if (levelCheckApplies()) {
+        out["levelCheck"] = levels_.takeInterval();
+    }
     return out;
 }
 
@@ -1080,6 +1110,9 @@ json FlowMonitor::summaryRecord() {
     }
     if (counters_.any) {
         out["counters"] = countersJson(counters_.current);
+    }
+    if (levelCheckApplies()) {
+        out["levelCheck"] = levels_.toJson(now());
     }
     return out;
 }

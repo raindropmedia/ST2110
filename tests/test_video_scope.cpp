@@ -158,7 +158,7 @@ TEST_CASE("Scope: Grenzverletzungen werden genau gezählt") {
     p.cb.assign(128, 512);
     p.cr.assign(128, 512);
     p.y[0] = 1000; // über 940
-    p.y[1] = 950;  // über 940, innerhalb R 103 (103 % = 966)
+    p.y[1] = 950;  // über 940, innerhalb R 103 (bis 984)
     p.y[2] = 2;    // Sperrwert und unter 64
     p.y[3] = 1023; // Sperrwert
     p.cb[4] = 970; // Chroma über 960
@@ -190,6 +190,32 @@ TEST_CASE("Scope: Grenzverletzungen werden genau gezählt") {
                          protect));
     CHECK(protect.levels.reservedCodes == 3);
     CHECK(protect.levels.lumaOutside == 0);
+}
+
+TEST_CASE("Scope: Grenzen nach EBU R 103 v3 schließen die Codes 20 und 984 ein (8, 10, 12 Bit)") {
+    // Grau (Cb = Cr = Mitte): Y′, R′, G′ und B′ haben denselben Wert.
+    for (int depth : {8, 10, 12}) {
+        const uint16_t shift = static_cast<uint16_t>(depth - 8);
+        const auto code10 = [&](int c10) { // 10-Bit-Code in die Tiefe des Bildes (8 Bit: 20 → 5, 984 → 246)
+            return static_cast<uint16_t>(depth == 8 ? (c10 == 20    ? 5
+                                                       : c10 == 984 ? 246
+                                                       : c10 == 19  ? 4
+                                                                    : 247)
+                                                    : c10 << (depth - 10));
+        };
+        Planes p;
+        p.width = 4;
+        p.height = 1;
+        p.y = {code10(20), code10(984), code10(19), code10(985)};
+        p.cb.assign(4, static_cast<uint16_t>(128u << shift));
+        p.cr.assign(4, static_cast<uint16_t>(128u << shift));
+        ScopeResult r;
+        REQUIRE(analyzeScope(p.frame(ScopeLayout::PlanarYcbcr444, depth),
+                             color(Colorimetry::Bt709, SignalRange::Narrow), ScopeRequest{}, r));
+        INFO("Tiefe ", depth);
+        CHECK(r.levels.lumaR103Errors == 2); // nur 19 und 985 (8 Bit: 4 und 247)
+        CHECK(r.levels.gamutErrors == 2);
+    }
 }
 
 TEST_CASE("Scope: Bittiefe 8 und 12 bilden auf dieselbe Darstellung ab") {

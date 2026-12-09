@@ -63,6 +63,7 @@ class DemoSource : public FlowController {
     void discoverAudio(Generator& g, uint64_t firstPacket, uint32_t count);
     void announce();
     void previewLoop();
+    void levelLoop();
     void updatePreviewTargets();
     void previewAudio(Generator& g, uint64_t firstPacket, uint64_t packets);
     std::unique_ptr<Generator> makeGenerator(const FlowConfig& config, std::shared_ptr<FlowMonitor> monitor);
@@ -78,6 +79,7 @@ class DemoSource : public FlowController {
     std::atomic<bool> stop_{false};
     std::thread thread_;
     std::thread previewThread_;
+    std::thread levelThread_; // Dauerprüfung der Pegel je Bild (ADR 0013)
 
     struct PreviewTarget {
         std::shared_ptr<FlowMonitor> monitor;

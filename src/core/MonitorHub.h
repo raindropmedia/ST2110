@@ -2,6 +2,7 @@
 
 #include "core/FlowMonitor.h"
 #include "core/FlowTable.h"
+#include "core/LevelCheckPool.h"
 #include "core/PtpMonitor.h"
 #include "core/SapDirectory.h"
 
@@ -21,6 +22,7 @@ struct HubConfig {
     bool demo = false;
     unsigned maxFlows = 8;
     std::string discoverInterface; // nur zur Anzeige
+    LevelLimits levels;            // Dauerprüfung der Pegel (gilt für alle Flows)
 };
 
 // Führt alle überwachten Flows, PTP, das Ereignisprotokoll und die Flow-Erkennung (Mitlesen, SAP)
@@ -32,6 +34,9 @@ class MonitorHub {
     explicit MonitorHub(HubConfig config, Clock clock = {});
 
     const HubConfig& config() const { return config_; }
+    // Arbeitsthreads der Dauerprüfung (ohne Threads, wenn sie abgeschaltet ist). Quellen geben Bilder nur
+    // hierüber in die Prüfung (FlowMonitor::levelCheckStart, addLevelCheck).
+    LevelCheckPool& levelPool() { return *levelPool_; }
     double now() const { return clock_() - startSec_; }
 
     // Legt einen Flow an (ID und Name werden vergeben, falls leer). Liefert nullptr und eine
@@ -114,6 +119,10 @@ class MonitorHub {
     SapDirectory sap_;
     nlohmann::json discoveryStatus_;
     double lastExpire_ = 0;
+
+    // Zuletzt angelegt, zuerst zerstört: Laufende Prüfungen enden, bevor Flows und Ereignisliste
+    // verschwinden.
+    std::unique_ptr<LevelCheckPool> levelPool_;
 };
 
 } // namespace st2110

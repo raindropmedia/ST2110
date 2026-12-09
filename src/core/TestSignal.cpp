@@ -438,7 +438,7 @@ struct FaultBox {
 };
 constexpr FaultBox kFaultBoxes[] = {
     {5, 20, {1000, 512, 512}}, // Superweiß, ≈ 107 %
-    {25, 40, {20, 512, 512}},  // Unterschwarz, ≈ −5 %
+    {25, 40, {10, 512, 512}},  // Unterschwarz, ≈ −6 % (R 103: ab Code 20 zulässig)
     {45, 60, {550, 200, 900}}, // Rot außerhalb des Gamuts (R' ≈ 124 %, B' ≈ −9 %)
 };
 

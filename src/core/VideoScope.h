@@ -65,8 +65,8 @@ struct LevelStats {
     uint64_t rgbOutside = 0;    // R'G'B' NARROW: eine Komponente außerhalb 16 … 235
     uint64_t reservedCodes =
         0; // NARROW/FULLPROTECT: Sperrwerte (8 Bit 0 und 255, 10 Bit 0 … 3 und 1020 … 1023)
-    uint64_t gamutErrors = 0;    // EBU R 103: R', G' oder B' außerhalb −5 … 105 %
-    uint64_t lumaR103Errors = 0; // EBU R 103: Y' außerhalb −1 … 103 %
+    uint64_t gamutErrors = 0; // EBU R 103 v3: R', G' oder B' außerhalb 20 … 984 (10 Bit, ≈ −5 … 105 %)
+    uint64_t lumaR103Errors = 0; // EBU R 103 v3: Y' außerhalb 20 … 984 (10 Bit, ≈ −5 … 105 %)
     double lumaMinPct = 0;       // kleinster und größter Y'-Wert in %
     double lumaMaxPct = 0;
 };

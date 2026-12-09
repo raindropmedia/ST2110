@@ -6,6 +6,7 @@
 #include "core/Preview.h"
 #include "core/TestSignal.h"
 #include "core/VideoScope.h"
+#include "demo/DemoLevelCheck.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -212,6 +213,7 @@ DemoSource::DemoSource(const Options& options, MonitorHub& hub) : hub_(hub) {
     hub_.addEvent("info", "Demo gestartet: synthetische Flows ohne Karte");
     thread_ = std::thread([this] { run(); });
     previewThread_ = std::thread([this] { previewLoop(); });
+    levelThread_ = std::thread([this] { levelLoop(); });
 }
 
 DemoSource::~DemoSource() {
@@ -222,6 +224,9 @@ DemoSource::~DemoSource() {
     if (previewThread_.joinable()) {
         previewThread_.join();
     }
+    if (levelThread_.joinable()) {
+        levelThread_.join();
+    }
 }
 
 std::string DemoSource::addFlow(const FlowConfig& flow, std::string& error) {
@@ -231,7 +236,8 @@ std::string DemoSource::addFlow(const FlowConfig& flow, std::string& error) {
     }
     std::lock_guard lock(mutex_);
     if (flow.ndi) { // NDI: eigener Strom, nicht im simulierten ST-2110-Netz
-        ndiStreams_.push_back(std::make_unique<DemoNdiStream>(monitor, &glitch_, &levelFault_));
+        ndiStreams_.push_back(
+            std::make_unique<DemoNdiStream>(monitor, &glitch_, &levelFault_, &hub_.levelPool()));
         return monitor->id();
     }
     // Läuft der Flow schon im simulierten Netz, nur den Monitor anhängen.
@@ -564,6 +570,70 @@ void DemoSource::previewLoop() {
             }
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(jobs.empty() ? 2 : 1));
+    }
+}
+
+void DemoSource::levelLoop() {
+    // Dauerprüfung: je Videoflow ein Bild je Bildperiode an den Pool des Hubs. Das Bild entsteht erst in
+    // der Aufgabe (eigener Puffer je Thread), Generator und Monitor teilt sie über shared_ptr.
+    struct Source {
+        VideoFormat format;
+        int variant = 0;
+        std::shared_ptr<const PixelPatternGenerator> generator;
+        double next = 0;
+    };
+    std::map<std::string, Source> sources;
+    LevelCheckPool& pool = hub_.levelPool();
+    while (!stop_) {
+        std::vector<PreviewTarget> targets;
+        {
+            std::lock_guard lock(previewMutex_);
+            targets = previewTargets_;
+        }
+        double wait = 0.005;
+        std::map<std::string, Source> active;
+        for (const auto& t : targets) {
+            if (!t.monitor->config().video || !t.monitor->scope().supported()) {
+                continue;
+            }
+            Source src = std::move(sources[t.monitor->id()]);
+            const VideoFormat& f = t.format;
+            if (!src.generator || src.format.width != f.width || src.format.height != f.height ||
+                src.format.interlaced != f.interlaced || src.variant != t.index) {
+                src.format = f;
+                src.variant = t.index;
+                src.generator = std::make_shared<PixelPatternGenerator>(f.pixel, f.width, f.height,
+                                                                        f.interlaced, t.index);
+            }
+            const double period = framePeriodNs(f.rate) * 1e-9;
+            const double now = t.monitor->clockNow();
+            if (now >= src.next) {
+                src.next = std::max(src.next + period, now - period); // nach Pausen nicht nachholen
+                const bool fault = levelFault_;
+                const ColorInfo color = f.color;
+                const uint32_t width = f.width;
+                submitLevelCheck(pool, t.monitor, now,
+                                 [generator = src.generator, color, width, fault, now](LevelStats& stats) {
+                                     thread_local std::vector<uint8_t> buffer;
+                                     buffer.resize(generator->frameBytes());
+                                     generator->render(buffer.data(), now);
+                                     const uint32_t lines = generator->linesPerFrame();
+                                     if (fault) {
+                                         drawLevelFaultsRfc4175(buffer.data(), width, lines);
+                                     }
+                                     ScopeFrame frame;
+                                     frame.layout = ScopeLayout::Rfc4175Ycbcr422_10;
+                                     frame.width = width;
+                                     frame.height = lines;
+                                     frame.data = buffer.data();
+                                     return countLevels(frame, color, stats);
+                                 });
+            }
+            wait = std::min(wait, std::max(0.0, src.next - now));
+            active[t.monitor->id()] = std::move(src);
+        }
+        sources = std::move(active);
+        std::this_thread::sleep_for(std::chrono::duration<double>(std::max(wait, 0.0005)));
     }
 }
 

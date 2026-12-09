@@ -19,11 +19,14 @@ int32_t q4(double code) {
     return static_cast<int32_t>(std::lround(code * kQ));
 }
 
-// EBU R 103: R'G'B' −5 … 105 %, Y' −1 … 103 %
-const int32_t kGamutLow = q4(64 - 0.05 * kLumaSpan);
-const int32_t kGamutHigh = q4(64 + 1.05 * kLumaSpan);
-const int32_t kLumaLow = q4(64 - 0.01 * kLumaSpan);
-const int32_t kLumaHigh = q4(64 + 1.03 * kLumaSpan);
+// EBU R 103 v3.0 (2020), bevorzugter Bereich für R', G', B' und Y': 10 Bit Codes 20 … 984 einschließlich
+// (8 Bit 5 … 246, 12 Bit 80 … 3936), also rund −5 … 105 %. Die frühere Grenze −1 … 103 % für Y' stammt aus
+// Version 1.1 (analog) und gilt nicht mehr. Die Codes anderer Tiefen fallen im Darstellungsbereich genau auf
+// diese Grenzen.
+constexpr int32_t kGamutLow = 20 * kQ;
+constexpr int32_t kGamutHigh = 984 * kQ;
+constexpr int32_t kLumaLow = kGamutLow;
+constexpr int32_t kLumaHigh = kGamutHigh;
 
 struct Matrix {
     double kr = 0.2126;

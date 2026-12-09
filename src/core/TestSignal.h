@@ -158,7 +158,7 @@ void renderTestToneFloatPlanar(float* dst, uint64_t sampleIndex, size_t frames, 
                                uint32_t sampleRate);
 
 // Gezielte Pegelfehler für die Demo (ADR 0013, Störung „Pegelfehler“): drei Felder im unteren Bilddrittel
-// (Zeilen 80 … 90 %): Superweiß (Y' ≈ 107 %), Unterschwarz (Y' ≈ −5 %) und ein Rot außerhalb des RGB-Gamuts.
+// (Zeilen 80 … 90 %): Superweiß (Y' ≈ 107 %), Unterschwarz (Y' ≈ −6 %) und ein Rot außerhalb des RGB-Gamuts.
 // Für RFC 4175 4:2:2 10 Bit (stride 0 = ohne Füllbytes) und UYVY 8 Bit (NDI).
 void drawLevelFaultsRfc4175(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride = 0);
 void drawLevelFaultsUyvy8(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride = 0);

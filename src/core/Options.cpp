@@ -1,5 +1,6 @@
 #include "core/Options.h"
 
+#include <algorithm>
 #include <arpa/inet.h>
 #include <charconv>
 #include <cmath>
@@ -14,6 +15,18 @@
 
 namespace st2110 {
 namespace {
+
+// Dezimalzahl mit Punkt oder Komma (12.5 bzw. 12,5) im Bereich min … max.
+bool parseDecimal(std::string text, double& out, double min, double max) {
+    std::replace(text.begin(), text.end(), ',', '.');
+    char* end = nullptr;
+    const double value = std::strtod(text.c_str(), &end);
+    if (text.empty() || end != text.c_str() + text.size() || !(value >= min && value <= max)) {
+        return false;
+    }
+    out = value;
+    return true;
+}
 
 template <typename T> bool parseUnsigned(const std::string& text, T& out) {
     unsigned long long value = 0;
@@ -960,6 +973,27 @@ ParseResult parseOptions(const std::vector<std::string>& args, FileReader readFi
          }},
         {"--interval", [&](const std::string& v) { return parseUnsigned(v, o.intervalSec); }},
         {"--duration", [&](const std::string& v) { return parseUnsigned(v, o.durationSec); }},
+        {"--level-check",
+         [&](const std::string& v) {
+             if (v == "all") {
+                 o.levels.enabled = true;
+                 o.levels.fps = 0;
+                 return true;
+             }
+             if (v == "off") {
+                 o.levels.enabled = false;
+                 return true;
+             }
+             o.levels.enabled = true;
+             return parseDecimal(v, o.levels.fps, 0.1, 1000);
+         }},
+        {"--level-threads",
+         [&](const std::string& v) {
+             return parseUnsigned(v, o.levels.threads) && o.levels.threads >= 1 && o.levels.threads <= 64;
+         }},
+        {"--level-area-pct", [&](const std::string& v) { return parseDecimal(v, o.levels.areaPct, 0, 100); }},
+        {"--level-min-sec",
+         [&](const std::string& v) { return parseDecimal(v, o.levels.minDurationSec, 0, 600); }},
         {"--lcores",
          [&](const std::string& v) {
              o.lcores = v;
@@ -1229,6 +1263,17 @@ std::string usageText(const std::string& programName) {
            "automatisch)\n"
         << "  --tx-audio <ip:port[,…]>    Testton (1 kHz links mit EBU-Kennung, 2 kHz rechts, −18 dBFS);\n"
         << "                              Schlüssel: format, ptime, pt, name\n"
+        << "\n"
+        << "Pegelprüfung nach EBU R 103 (Video und NDI, ohne Oberfläche, ADR 0013):\n"
+        << "  --level-check <all|n|off>   jedes Bild (Vorgabe, soweit die Threads reichen), höchstens n "
+           "Bilder/s\n"
+        << "                              je Flow oder aus\n"
+        << "  --level-threads <n>         Arbeitsthreads für alle Flows (Vorgabe 2); belegt = Bild "
+           "übersprungen\n"
+        << "  --level-area-pct <x>        Gamut und Y′ gelten ab mehr als x % der Bildfläche als verletzt "
+           "(Vorgabe 1)\n"
+        << "  --level-min-sec <s>         Mindestdauer einer Verletzung bzw. Ruhe für Ereignisse (Vorgabe "
+           "2)\n"
         << "\n"
         << "Erkennung:\n"
         << "  --discover <schnittstelle>  alle UDP/RTP-Flows auf einer Kernel-Schnittstelle mitlesen\n"

@@ -2,6 +2,7 @@
 
 #include "core/AudioFormat.h"
 #include "core/FrameRate.h"
+#include "core/LevelCheck.h"
 #include "core/Sdp.h"
 
 #include <cstdint>
@@ -218,6 +219,10 @@ struct Options {
     bool hwTimestamp = true;
     // Eingebautes PTP von MTL (nur auf der PF; nutzt die Uhr von Port 0 der Karte).
     bool ptp = true;
+
+    // Dauerprüfung der Pegel nach EBU R 103 für Video- und NDI-Flows (ADR 0013): Takt, Arbeitsthreads,
+    // Flächenschwelle und Mindestdauer der Ereignisse.
+    LevelLimits levels;
 
     // Abstand der Berichte in Sekunden und Messdauer (0 = bis Strg+C).
     unsigned intervalSec = 1;

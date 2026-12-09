@@ -4,6 +4,7 @@
 #include "core/AudioPacketAnalyzer.h"
 #include "core/HbrmtAnalyzer.h"
 #include "core/JxsAnalyzer.h"
+#include "core/LevelCheck.h"
 #include "core/NdiAnalyzer.h"
 #include "core/Options.h"
 #include "core/Preview.h"
@@ -68,7 +69,7 @@ class FlowMonitor {
     // Ereignis an den Hub: Flow-ID, Stufe ("info" | "warn" | "error"), Text.
     using EventSink = std::function<void(const std::string&, const std::string&, const std::string&)>;
 
-    explicit FlowMonitor(FlowConfig config, EventSink sink = {}, Clock clock = {});
+    explicit FlowMonitor(FlowConfig config, EventSink sink = {}, Clock clock = {}, LevelLimits levels = {});
 
     const FlowConfig& config() const { return config_; }
     const std::string& id() const { return config_.id; }
@@ -124,6 +125,14 @@ class FlowMonitor {
     // Waveform, Vektorskop und Pegelprüfung (ADR 0013), ebenfalls mit eigener Sperre.
     ScopeMonitor& scope() { return scope_; }
     double clockNow() const { return clock_(); }
+
+    // Dauerprüfung der Pegel nach EBU R 103 (ADR 0013, Schritt 5), nur Video und NDI mit Messbildern
+    // (scope().supported()). Die Quelle fragt je Bild levelCheckStart(); bei true gibt sie das Bild an
+    // MonitorHub::levelPool() und meldet das Ergebnis mit addLevelCheck, nimmt der Pool es nicht an,
+    // mit levelCheckSkipped.
+    bool levelCheckStart(double now);
+    void addLevelCheck(const LevelStats& stats, double now);
+    void levelCheckSkipped();
 
   private:
     struct VideoPath {
@@ -186,6 +195,7 @@ class FlowMonitor {
         std::optional<JxsAnalyzer> jxs;
         std::optional<NdiAnalyzer> ndi;
         double ancNow = 0;
+        nlohmann::json levelCheck;
     };
 
     double now() const { return clock_(); }
@@ -199,6 +209,7 @@ class FlowMonitor {
     nlohmann::json jxsSnapshot(const SnapshotData& d, double windowSec) const;
     nlohmann::json ndiSnapshot(const SnapshotData& d, double windowSec) const;
     nlohmann::json countersJson(const StreamCounters& counters) const;
+    bool levelCheckApplies() const { return (config_.video || config_.ndi) && scope_.supported(); }
     nlohmann::json countersDelta(const StreamCounters& now, const StreamCounters& before) const;
     nlohmann::json profileToJson(const PacketProfile& profile) const;
     nlohmann::json ratesJson(const CounterState& counters) const;
@@ -233,6 +244,7 @@ class FlowMonitor {
     std::optional<AncAnalyzer::Level> ancLastLevel_;
 
     CounterState counters_;
+    LevelTracker levels_;
 
     VideoPreview videoPreview_;
     std::atomic<bool> previewSupported_{false};

@@ -126,6 +126,7 @@ int main(int argc, char** argv) {
     config.demo = options.demo;
     config.maxFlows = options.maxFlows;
     config.discoverInterface = discoverInterface;
+    config.levels = options.levels;
     MonitorHub hub(config);
 
     std::unique_ptr<DemoSource> demo;

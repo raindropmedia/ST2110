@@ -2,7 +2,8 @@
 
 - Status: vorgeschlagen (Entwurf; umgesetzt: Schritt 1 Kolorimetrie aus dem SDP, `src/core/Colorimetry`; Schritt 2
   Kern `src/core/VideoScope` mit Tests; Schritt 3 `src/core/ScopeMonitor`, `GET /api/scope`, Demo mit Störung
-  „Pegelfehler“ und Tab „Waveform/Vektor“; Schritt 4 Paraden, RGB-Overlay und Zeilenwahl im Vorschaubild)
+  „Pegelfehler“ und Tab „Waveform/Vektor“; Schritt 4 Paraden, RGB-Overlay und Zeilenwahl im Vorschaubild;
+  Schritt 5 Dauerprüfung `src/core/LevelCheck`, `LevelCheckPool`, in Snapshot, Bericht, Ereignissen und Demo)
 - Datum: 2026-12-07
 
 ## Kontext
@@ -53,8 +54,11 @@ Ausgangslage im Code:
   - NARROW: Luma außerhalb 64–940, Chroma außerhalb 64–960 bei 10 Bit (andere Tiefen skaliert), bei R'G'B' jede
     Komponente außerhalb 64–940;
   - NARROW und FULLPROTECT: belegte Sperrwerte (bei 10 Bit 0–3 und 1020–1023) als eigener Zähler;
-  - EBU R 103: R', G' oder B' außerhalb −5 % … 105 % (Gamut) und Y' außerhalb −1 % … 103 %; dazu kleinster und
-    größter Y'-Wert in %.
+  - EBU R 103 v3.0 (2020), bevorzugter Bereich: R', G' oder B' (Gamut) bzw. Y' außerhalb der Codes 20 … 984 bei
+    10 Bit (8 Bit 5 … 246, 12 Bit 80 … 3936; rund −5 … 105 %), die Grenzwerte selbst sind zulässig; dazu kleinster
+    und größter Y'-Wert in %. Die frühere eigene Grenze für Y' (−1 … 103 %) stammt aus Version 1.1 für analoge
+    Signale; Version 2.0 hat die getrennte Behandlung von Y' und R'G'B' aufgehoben. Der Entwurf dieses ADR und
+    Schritt 2 benutzten noch die alte Grenze; Schritt 5 hat sie ersetzt.
 - Tests (`tests/test_video_scope.cpp`): 75-%-Farbbalken für BT.709, BT.601 und BT.2020 gegen eine unabhängige
   Rechnung in `double` (Vektorziele, Y'- und R'G'B'-Pegel), gezielte Grenzverletzungen mit genauer Anzahl, voller
   Bereich und FULLPROTECT, Tiefen 8/10/12, gleiches Ergebnis aus RFC 4175, planar und UYVY, BGRA, Zeilenwahl,
@@ -65,10 +69,40 @@ Ausgangslage im Code:
 - **Anzeige auf Anforderung**, wie die Vorschau: Nur solange die Oberfläche die Scopes abfragt (Abruf hält sie 3 s
   aktiv), höchstens mit der gewählten Rate (Vorgabe 5 Bilder/s, höchstens 10). Eigene Einstellungen und eigener
   Zeitplan, unabhängig von der Bildvorschau; fallen beide zusammen, nutzen sie denselben Rahmen.
-- **Dauerprüfung** (abschaltbar, je Flow): Pegelprüfung mit fester, niedriger Rate (Vorgabe 1 Bild/s), auch ohne
-  geöffnete Oberfläche. Ergebnisse in `FlowMonitor::snapshot()` (Abschnitt `video.levels`, Feldnamen mit Einheit,
-  z. B. `gamutErrorPpm`), im JSON-Bericht und als Ereignis im Hub, wenn ein Grenzwert überschritten wird. Die
-  Dauerprüfung erzeugt keine Histogramme.
+- **Dauerprüfung** (Schritt 5): Pegelprüfung ohne Histogramme, auch ohne geöffnete Oberfläche, so dicht wie die
+  Rechenzeit erlaubt (Entscheidung vom 2026-12-09, siehe unten).
+
+### Dauerprüfung und Urteil nach EBU R 103
+
+- **Zwei Ebenen:** Die Rohwerte (`LevelStats`, jeder Bildpunkt ohne Filter) bleiben zur Diagnose und lösen keine
+  Ereignisse aus. Das **Urteil je Bild** folgt EBU R 103: Gamut bzw. Y' gilt als verletzt, wenn die Fehlerfläche
+  **mehr als 1 %** der aktiven Bildfläche beträgt („Measuring equipment should indicate an Out-of-Gamut occurrence
+  only after the error exceeds 1 % of an integrated area of the active image“, R 103 v2.0, auch in v1.1). Damit
+  bleiben Kantenfehler der Unterabtastung (beim Testbild unter 0,1 %) ohne Urteil.
+- **Sperrwerte** (10 Bit 0–3 und 1020–1023, NARROW und FULLPROTECT) gelten **ab einem Bildpunkt** als Fehler: Sie
+  lassen sich nicht nach SDI wandeln (Studio-Gateway).
+- **Nennbereich** (16 … 235 bzw. 240) nur als Anzeige: R 103 lässt Werte bis 20 … 984 zu.
+- **Ereignisse** mit Mindestdauer gegen Flattern (Vorgabe 2 s): Gamut und Y' beginnen, wenn die Verletzung in allen
+  geprüften Bildern über 2 s anhält (Stufe „warn“), Sperrwerte sofort mit dem ersten Bild (Stufe „error“); alle
+  enden nach 2 s ohne Verletzung (Stufe „info“).
+- **Takt:** jedes Bild, soweit die Rechenzeit reicht. Ein gemeinsamer Satz Arbeitsthreads für alle Flows (Vorgabe 2,
+  `--level-threads`); sind alle belegt, wird das Bild übersprungen und gezählt (`skippedFrames`), die erreichte Rate
+  steht im Snapshot. Eine feste Rate (`--level-check <bilder/s>`) begrenzt den Aufwand, `--level-check off` schaltet
+  ab. Eine einzelne Verletzung kann dadurch bei Ausdünnung übersehen werden; Oberfläche und Bericht nennen deshalb
+  geprüfte und übersprungene Bilder. Mehr Kerne bzw. ein stärkerer Messrechner erhöhen die Dichte ohne Änderung.
+  Damit ein Flow nicht alle Threads belegt, darf jeder höchstens ⌈Threads / aktive Flows⌉ Prüfungen zugleich laufen
+  haben (in der Demo bekam der Zeilensprung-Flow sonst 14 von 1242 Bildern). Unter Linux laufen die Threads mit
+  nice 10: Die Prüfung nimmt sich nur übrige Rechenzeit (ohne das meldete der NDI-Demosender auf 4 Kernen
+  verspätete Bilder).
+- **Grenzwerte** zunächst für alle Flows (`--level-area-pct`, `--level-min-sec`); eigene Werte je Flow erst bei Bedarf.
+- **Kein Tiefpass** vorerst: R 103 v1.1 nennt ein Filter (nominell 1 MHz, analog), die Geräte setzen das
+  unterschiedlich um. Ein Filter kommt als abschaltbare Option erst nach dem Abgleich mit einem Referenzgerät
+  (Schritt 6), sonst wären die Zahlen mit nichts vergleichbar.
+- **Ausgabe:** `levelCheck` im Snapshot des Flows (Video und NDI): Grenzwerte, geprüfte und übersprungene Bilder,
+  erreichte Rate, letztes Bild, je Prüfung Zustand, Bilder mit Verletzung, größte Fläche und Zeit der letzten
+  Verletzung; dasselbe als Intervall- und Gesamtwert im JSON-Bericht.
+- **MTL-Pfad (Schritt 6):** Der Rahmen wird für die Prüfung kopiert und sofort an MTL zurückgegeben (UHD: 26 ms
+  Prüfung je Bild wären bei `framebuff_cnt = 4` zu lang).
 
 ### MTL-Pfad
 
@@ -117,14 +151,14 @@ Ausgangslage im Code:
 
 - `DemoSource` liefert die Scopes aus seinem Testbild im Transportformat (nicht aus dem RGB-Vorschaubild), damit
   Demo und Hardware denselben Code nutzen; die Störung „Pegelfehler“ setzt gezielt unzulässige Werte (Superweiß
-  {1000}, Unterschwarz {20} und Rot außerhalb des Gamuts in drei Feldern bei 80 … 90 % der Bildhöhe,
+  {1000}, Unterschwarz {10} und Rot außerhalb des Gamuts in drei Feldern bei 80 … 90 % der Bildhöhe,
   `drawLevelFaultsRfc4175`/`drawLevelFaultsUyvy8`). NDI-Flows der Demo werten ein UYVY-Testbild aus.
 - Vorschau und Messbild der Demo zeigen dasselbe Bild: Die Generatoren im Transportformat übernehmen die Variante
   (Lage der Farbbalken) des Vorschau-Testbilds, und die Störfelder erscheinen auch in der Vorschau, so wie ein
   Monitor sie zeigt (`drawLevelFaultsRgb8`: Superweiß weiß, Unterschwarz schwarz, Rot begrenzt).
 - Auch das saubere Testbild hat Gamutfehler: An den Kanten der Farbbalken teilen sich zwei Bildpunkte verschiedener
   Farbe ein Chromapaar (4:2:2), das ergibt je Zeile ein Paar außerhalb von −5 … 105 %. Echte Messgeräte zeigen das
-  ebenso (deshalb der Tiefpass in EBU R 103, siehe offene Fragen).
+  ebenso; das Urteil der Dauerprüfung blendet es über die Flächenschwelle aus.
 
 ## Begründung
 
@@ -170,14 +204,14 @@ Ausgangslage im Code:
 - Kolorimetrie aus dem SDP wird Voraussetzung; sie nützt auch der Vorschau (richtige Farben bei BT.2020/Full Range)
   und dem Testsender (SDP-Angaben).
 - HDR (PQ, HLG) bekommt zunächst nur die Code-Wert-Skala; eine Skala in cd/m² bzw. %-HLG ist ein späterer Schritt.
-- Dauerprüfung kostet Rechenzeit auch ohne Betrachter; deshalb abschaltbar und mit niedriger Rate.
+- Dauerprüfung kostet Rechenzeit auch ohne Betrachter: 1080p50 rund ein Drittel eines Kerns je Flow, UHD50 mehr als
+  ein Kern; deshalb Arbeitsthreads, Ausdünnung mit Zähler und feste Rate als Option.
 - Abgleich: EBU LIST hat keine Scopes; geprüft wird gegen ein Referenzgerät (QxL, PRISM oder SDI-Messgerät über ein
   Gateway) mit Farbbalken und einem Bild mit bekannten Grenzverletzungen; Ergebnis in `docs/MESSUNGEN.md`.
 - Offene Fragen:
-  - Zählweise der Gamut-Verletzung: je Pixel (wie hier) oder mit Filter gegen Überschwinger an Kanten
-    (EBU R 103 empfiehlt einen Tiefpass; Geräte unterscheiden sich).
-  - Grenzwerte für Ereignisse (Anteil, Dauer) und ob sie je Flow einstellbar sein sollen.
-  - Darstellung als eigener Tab oder in der Ansicht „Bild“ neben der Vorschau.
+  - Tiefpass gegen Überschwinger an Kanten: nach dem Abgleich mit einem Referenzgerät entscheiden (siehe oben).
+  - Grenzen für HDR (PQ, HLG) und den vollen Bereich: R 103 v3.0 nennt für Dateien mit vollem Bereich die Codes
+    0 … 1023; geprüft wird dort bisher nur der Gamut in %.
 
 ## Umsetzungsreihenfolge
 

@@ -34,6 +34,7 @@ MonitorHub::MonitorHub(HubConfig config, Clock clock)
         };
     }
     startSec_ = clock_();
+    levelPool_ = std::make_unique<LevelCheckPool>(config_.levels.enabled ? config_.levels.threads : 0u);
     discoveryStatus_ = json{
         {"interface", config_.discoverInterface.empty() ? json(nullptr) : json(config_.discoverInterface)},
         {"active", false}};
@@ -108,7 +109,7 @@ std::shared_ptr<FlowMonitor> MonitorHub::addFlow(FlowConfig config, std::string&
             addEvent(level, label + ": " + text, id);
         };
         auto clock = clock_;
-        flow = std::make_shared<FlowMonitor>(config, sink, clock);
+        flow = std::make_shared<FlowMonitor>(config, sink, clock, config_.levels);
         flows_.push_back(flow);
         addEventLocked("info",
                        "Flow „" + label + "“ hinzugefügt (" + config.formatName() +

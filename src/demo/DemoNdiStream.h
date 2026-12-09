@@ -1,6 +1,7 @@
 #pragma once
 
 #include "core/FlowMonitor.h"
+#include "core/LevelCheckPool.h"
 
 #include <atomic>
 #include <memory>
@@ -16,7 +17,7 @@ namespace st2110 {
 class DemoNdiStream {
   public:
     DemoNdiStream(std::shared_ptr<FlowMonitor> monitor, const std::atomic<bool>* glitch,
-                  const std::atomic<bool>* levelFault = nullptr);
+                  const std::atomic<bool>* levelFault = nullptr, LevelCheckPool* levelPool = nullptr);
     ~DemoNdiStream();
     DemoNdiStream(const DemoNdiStream&) = delete;
     DemoNdiStream& operator=(const DemoNdiStream&) = delete;
@@ -26,13 +27,16 @@ class DemoNdiStream {
   private:
     void run();
     void runScope();
+    void runLevels();
 
     std::shared_ptr<FlowMonitor> monitor_;
     const std::atomic<bool>* glitch_;
     const std::atomic<bool>* levelFault_;
+    LevelCheckPool* levelPool_;
     std::atomic<bool> stop_{false};
     std::thread thread_;
     std::thread scopeThread_;
+    std::thread levelThread_;
 };
 
 } // namespace st2110

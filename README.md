@@ -50,7 +50,11 @@ die Demo simuliert auch weitere Flows im Netz, PTP-Pakete, Zusatzdaten und SAP-A
 | --- | --- |
 | ![Video](docs/bilder/video-buendel.png) | ![Paketprofil](docs/bilder/paketprofil-buendel.png) |
 
-Waveform und Vektorskop aus den Originalwerten mit Pegelprüfung nach EBU R 103 (Demo, Störung „Pegelfehler“):
+Waveform und Vektorskop aus den Originalwerten mit Pegelprüfung nach EBU R 103 (Demo, Störung „Pegelfehler“).
+Daneben prüft eine **Dauerprüfung** jedes Bild der Video- und NDI-Flows auch ohne geöffnete Oberfläche
+(Gamut R′G′B′ und Y′ außerhalb −5 … 105 % auf mehr als 1 % der Bildfläche für 2 s, Sperrwerte ab einem
+Bildpunkt); Ergebnis als Chip „Pegel“, Kachel in der Übersicht, Ereignis und im JSON-Bericht
+([ADR 0013](docs/adr/0013-waveform-und-vektorskop.md)):
 
 ![Waveform und Vektorskop](docs/bilder/waveform-vektor.png)
 
@@ -94,6 +98,11 @@ und `--audio ip:port[,red=…][,format=L24/48000/2][,ptime=1][,pt=97][,source=�
 `--sdp` übernimmt alle Video- und Tonmedien. Weitere Flows zur Laufzeit über die Oberfläche
 (höchstens `--max-flows`, Vorgabe 8). 1080i50 ist `format=1920x1080i50` (Halbbilder je Sekunde).
 `--help` zeigt alle Optionen.
+
+**Pegelprüfung (EBU R 103):** `--level-check all|off|<bilder/s>` (Vorgabe `all`: jedes Bild, soweit die
+Rechenzeit reicht), `--level-threads <n>` (Vorgabe 2, gemeinsam für alle Flows, gerecht verteilt, unter Linux mit
+niedrigerer Priorität), `--level-area-pct <%>` (Vorgabe 1) und `--level-min-sec <s>` (Vorgabe 2). Bilder, für die kein
+Thread frei war, zählen als ausgelassen (`skippedFrames`); mehr Kerne erhöhen die Prüfdichte.
 
 **Testsender:** Über einen zweiten Port derselben Karte sendet das Programm Testbild (Farbbalken, Grautreppe,
 laufendes Quadrat, Blitz zu jeder vollen Sekunde) und Testton (1 kHz links mit EBU-Kennung, 2 kHz rechts, weitere
@@ -236,7 +245,7 @@ Programm als **reiner Netz-Scanner**, auch ohne MTL: `sudo st2110-monitor --disc
 | `type` | Inhalt |
 | --- | --- |
 | `start` | Formate, Adressen, Hardware-Zeitstempel und PTP an/aus |
-| `interval` | je Intervall und Flow (`flows.<id>`): je Pfad Urteil, Zähler, Min/Mittel/Max, Histogramm-Kurzform p50/p99/max, Pfadversatz, Zähleränderungen; dazu PTP |
+| `interval` | je Intervall und Flow (`flows.<id>`): je Pfad Urteil, Zähler, Min/Mittel/Max, Histogramm-Kurzform p50/p99/max, Pfadversatz, Zähleränderungen, Pegelprüfung (`levelCheck`: geprüfte/ausgelassene Bilder, Bilder mit Verletzung, größte Fläche); dazu PTP |
 | `summary` | dasselbe über die ganze Messung |
 
 `--output -` schaltet die Berichte ab. Rückgabewerte: 0 = empfangen, 1 = Optionen fehlerhaft,
