@@ -52,6 +52,34 @@ TEST_CASE("Testsignal: Testbild im Transportformat entspricht dem Vorschau-Testb
     }
 }
 
+TEST_CASE("Testsignal: Variante verschiebt die Farbbalken wie im Vorschau-Testbild") {
+    const uint32_t width = 640, height = 360;
+    const PixelFormat pf{Sampling::Ycbcr422, 10};
+    for (int variant : {0, 1, 3}) {
+        PixelPatternGenerator gen(pf, width, height, false, variant);
+        std::vector<uint8_t> frame(gen.frameBytes());
+        gen.render(frame.data(), 0.5);
+        PreviewImage decoded;
+        REQUIRE(convertRfc4175ToRgb(frame.data(), frame.size(), width, height, false, width, decoded));
+        PreviewImage reference;
+        renderTestPattern(reference, width, height, 0.5, variant, false);
+        for (uint32_t bar = 0; bar < 7; ++bar) { // Mitte jedes Balkens
+            const size_t i = (static_cast<size_t>(100) * width + bar * width / 7 + width / 14) * 3;
+            for (int c = 0; c < 3; ++c) {
+                CHECK(std::abs(decoded.rgb[i + c] - reference.rgb[i + c]) <= 3);
+            }
+        }
+    }
+    // Planar: Y′ des ersten Balkens bei Variante 1 ist Gelb (75 %), nicht Weiß
+    PlanarPatternGenerator white(64, 36, false, 10, 0), yellow(64, 36, false, 10, 1);
+    std::vector<uint16_t> y0(white.lumaSamples()), y1(white.lumaSamples()), cb(white.chromaSamples()),
+        cr(white.chromaSamples());
+    white.render(y0.data(), cb.data(), cr.data(), 0.5);
+    yellow.render(y1.data(), cb.data(), cr.data(), 0.5);
+    CHECK(y0[0] == doctest::Approx(64 + 0.749 * 876).epsilon(0.01));
+    CHECK(y1[0] == doctest::Approx(64 + 0.749 * 0.9278 * 876).epsilon(0.01));
+}
+
 TEST_CASE("Testsignal: Halbbilder enthalten abwechselnd die Zeilen des Vollbilds") {
     TestPatternGenerator gen(64, 60, true);
     CHECK(gen.linesPerFrame() == 30);

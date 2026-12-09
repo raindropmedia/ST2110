@@ -72,8 +72,10 @@ class TestPatternGenerator {
 // mit Zeilensprung gibt es nicht. Bei 4:2:2 mit 10 Bit ist die Ausgabe bitgleich zu TestPatternGenerator.
 class PixelPatternGenerator {
   public:
-    // width muss ein Vielfaches der Pixelgruppe sein, height bei 4:2:0 gerade.
-    PixelPatternGenerator(const PixelFormat& format, uint32_t width, uint32_t height, bool interlaced);
+    // width muss ein Vielfaches der Pixelgruppe sein, height bei 4:2:0 gerade. variant verschiebt die
+    // Farbbalken wie renderTestPattern (die Demo unterscheidet so ihre Flows).
+    PixelPatternGenerator(const PixelFormat& format, uint32_t width, uint32_t height, bool interlaced,
+                          int variant = 0);
 
     // Bytes eines Bildes bzw. Halbbildes (Größe des Puffers).
     size_t frameBytes() const { return unitBytes_ * unitsPerFrame(); }
@@ -114,8 +116,8 @@ class PixelPatternGenerator {
 // Quadrat, Blitz). Bei Zeilensprung gehört zu jedem Halbbild ein eigenes Bild mit der halben Höhe.
 class PlanarPatternGenerator {
   public:
-    // width gerade; depth 8, 10 oder 12
-    PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth);
+    // width gerade; depth 8, 10 oder 12; variant wie bei PixelPatternGenerator
+    PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth, int variant = 0);
 
     uint32_t width() const { return width_; }
     uint32_t linesPerFrame() const { return interlaced_ ? height_ / 2 : height_; }
@@ -160,5 +162,8 @@ void renderTestToneFloatPlanar(float* dst, uint64_t sampleIndex, size_t frames, 
 // Für RFC 4175 4:2:2 10 Bit (stride 0 = ohne Füllbytes) und UYVY 8 Bit (NDI).
 void drawLevelFaultsRfc4175(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride = 0);
 void drawLevelFaultsUyvy8(uint8_t* frame, uint32_t width, uint32_t lines, size_t stride = 0);
+// Dieselben Felder in einem RGB-Bild (8 Bit, je Bildpunkt R G B, ohne Füllbytes), wie ein Monitor sie zeigt:
+// Werte nach BT.709 umgerechnet und auf 0 … 255 begrenzt (Superweiß erscheint weiß, Unterschwarz schwarz).
+void drawLevelFaultsRgb8(uint8_t* rgb, uint32_t width, uint32_t height);
 
 } // namespace st2110

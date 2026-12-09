@@ -3,6 +3,7 @@
 #include "core/TestSignal.h"
 #include "core/VideoScope.h"
 
+#include <array>
 #include <cmath>
 #include <doctest/doctest.h>
 #include <tuple>
@@ -365,6 +366,51 @@ TEST_CASE("Scope: Darstellung als Intensitätsbild") {
     CHECK(renderScope(lumaOnly, ScopeView::RgbParade).data.empty());
 }
 
+TEST_CASE("Scope: Paraden und Overlay legen jede Komponente in ihren Abschnitt") {
+    const Planes p = bars(16, 4, 0.2126, 0.0722); // 128 Bildpunkte, Rot 75 % in x = 80 … 95
+    ScopeRequest req;
+    req.components = kScopeY | kScopeCb | kScopeCr | kScopeR | kScopeG | kScopeB;
+    req.columns = 96; // Rot in den Spalten 60 … 71
+    ScopeResult r;
+    REQUIRE(analyzeScope(p.frame(), color(Colorimetry::Bt709, SignalRange::Narrow), req, r));
+    // Mit 1024 Zeilen gehört jede Zeile zu genau einer Pegelstufe: Zeile = 1023 − Code.
+    const auto lit = [](const ScopeImage& img, uint32_t x, double code, uint32_t channel = 0) {
+        const auto row = static_cast<uint32_t>(1023 - std::lround(code));
+        unsigned sum = 0;
+        for (uint32_t y = row - 1; y <= row + 1; ++y) {
+            sum += img.data[(static_cast<size_t>(y) * img.width + x) * img.channels + channel];
+        }
+        return sum;
+    };
+    const Ref red = reference(.75, 0, 0, 0.2126, 0.0722);
+    const double black = 64, red75 = 64 + 0.75 * 876;
+
+    // RGB-Parade: drei Abschnitte zu 32 Spalten; Spalte 65 → 65 · 32 / 96 = 21 je Abschnitt
+    const ScopeImage rgb = renderScope(r, ScopeView::RgbParade, 1024);
+    REQUIRE(rgb.width == 96);
+    CHECK(lit(rgb, 21, red75) > 0); // R′ 75 %
+    CHECK(lit(rgb, 21, black) == 0);
+    CHECK(lit(rgb, 32 + 21, black) > 0); // G′ 0 %
+    CHECK(lit(rgb, 32 + 21, red75) == 0);
+    CHECK(lit(rgb, 64 + 21, black) > 0); // B′ 0 %
+
+    // Y′CbCr-Parade: Y′, Cb, Cr mit den Codes der unabhängigen Rechnung
+    const ScopeImage ycc = renderScope(r, ScopeView::YcbcrParade, 1024);
+    CHECK(lit(ycc, 21, red.y) > 0);
+    CHECK(lit(ycc, 32 + 21, red.cb) > 0);
+    CHECK(lit(ycc, 64 + 21, red.cr) > 0);
+    CHECK(lit(ycc, 64 + 21, red.cb) == 0);
+
+    // Overlay: volle Spaltenzahl, Kanal je Komponente
+    const ScopeImage overlay = renderScope(r, ScopeView::RgbOverlay, 1024);
+    REQUIRE(overlay.width == 96);
+    CHECK(lit(overlay, 65, red75, 0) > 0);
+    CHECK(lit(overlay, 65, red75, 1) == 0);
+    CHECK(lit(overlay, 65, black, 1) > 0);
+    CHECK(lit(overlay, 65, black, 2) > 0);
+    CHECK(lit(overlay, 65, black, 0) == 0);
+}
+
 TEST_CASE("Scope: Pegelfehler der Demo werden in RFC 4175 und UYVY gefunden") {
     const uint32_t w = 192, h = 108;
     // Felder: Zeilen 80 … 90 % (86 … 96), Spalten 5–20 %, 25–40 %, 45–60 % der Breite (gerade gerundet)
@@ -419,6 +465,24 @@ TEST_CASE("Scope: Pegelfehler der Demo werden in RFC 4175 und UYVY gefunden") {
     REQUIRE(analyzeScope(u, ndiColorInfo(w, h, false), ScopeRequest{}, sd));
     CHECK(sd.matrix == Colorimetry::Bt601);
     CHECK(sd.levels.gamutErrors > faulty.levels.gamutErrors); // falsche Matrix: Balken außerhalb
+}
+
+TEST_CASE("Scope: Pegelfehler der Demo im RGB-Vorschaubild wie auf einem Monitor") {
+    const uint32_t w = 100, h = 20; // Felder in den Zeilen 16 und 17
+    std::vector<uint8_t> rgb(static_cast<size_t>(w) * h * 3, 128);
+    drawLevelFaultsRgb8(rgb.data(), w, h);
+    const auto px = [&](uint32_t x, uint32_t y) {
+        const uint8_t* p = &rgb[(static_cast<size_t>(y) * w + x) * 3];
+        return std::array<int, 3>{p[0], p[1], p[2]};
+    };
+    CHECK(px(10, 16) == std::array<int, 3>{255, 255, 255}); // Superweiß, begrenzt
+    CHECK(px(30, 17) == std::array<int, 3>{0, 0, 0});       // Unterschwarz, begrenzt
+    const auto red = px(50, 16);                            // R′ ≈ 124 %, G′ ≈ 42 %, B′ ≈ −9 %
+    CHECK(red[0] == 255);
+    CHECK(red[1] == doctest::Approx(106).epsilon(0.03));
+    CHECK(red[2] == 0);
+    CHECK(px(10, 15) == std::array<int, 3>{128, 128, 128}); // außerhalb der Zeilen unverändert
+    CHECK(px(22, 16) == std::array<int, 3>{128, 128, 128}); // zwischen den Feldern unverändert
 }
 
 TEST_CASE("ScopeMonitor: Anforderung, Takt, mehrere Darstellungen, Beschreibung") {

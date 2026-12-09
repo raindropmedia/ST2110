@@ -11,7 +11,8 @@
     flowId: '',
     flowsData: null,
     seg: { videoPath: 'P', profilePath: 'P', profileKind: 'last', audioPath: 'P', eventFilter: 'all',
-           eventScope: 'all', discKind: 'all', scopeGain: '1' },
+           eventScope: 'all', discKind: 'all', scopeGain: '1',
+           scopeWave: 'luma', scopeLineMode: 'all' },
     window: 60,
     paused: false,
     logY: true,
@@ -1938,7 +1939,14 @@
   // ---------- Waveform und Vektorskop (ADR 0013) ----------
   // Das Messgerät wertet Bilder nur auf Anforderung aus; die Schleife fragt mit Gegendruck ab (Long Polling wie
   // die Vorschau) und zeichnet die Intensitätsbilder mit Raster und Zielmarken im Browser.
-  const scope = { run: 0, key: '', seq: 0, info: null, wave: null, vector: null, shown: [], size: '' };
+  const scope = { run: 0, key: '', seq: 0, info: null, wave: null, waveView: 'luma', vector: null, shown: [], size: '',
+                  thumbRun: 0, thumbKey: '', thumbSeq: 0, thumb: null, thumbRect: null };
+  const scopeWaveText = {
+    luma: ['Luma-Waveform', 'Y′ in % (links) und mV (rechts, 700 mV = 100 %); gestrichelt: Grenzen EBU R 103 für Y′ (−1 % / 103 %)'],
+    ycbcrParade: ['Y′CbCr-Parade', 'Y′, Cb und Cr nebeneinander; Y′ in %, Cb/Cr mit Mittellinie 0 und Rand ±0,5; gestrichelt: EBU R 103 für Y′'],
+    rgbParade: ['RGB-Parade', 'R′, G′ und B′ nebeneinander in %; gestrichelt: Gamutgrenzen EBU R 103 (−5 % / 105 %)'],
+    rgbOverlay: ['RGB-Overlay', 'R′, G′ und B′ übereinander (gleiche Pegel erscheinen weiß); gestrichelt: Gamutgrenzen EBU R 103 (−5 % / 105 %)'],
+  };
   const kScopeLevels = 1024;   // Pegelstufen der Waveform (10-Bit-Codes, 0 % = 64, 100 % = 940)
   const kScopeVector = 512;    // Kantenlänge des Vektorbilds
   const kChromaSpan = 448;     // Cb/Cr ±0,5 entspricht ±448 Codes, im Vektorbild bei ×1 ±224 Punkte
@@ -1968,7 +1976,22 @@
     if (scope.info && supported) {
       $('scopeSource').textContent += ` · Messbild ${scope.info.frameWidth}×${scope.info.frameHeight}, ${scope.info.matrix} ${scope.info.range}`;
     }
-    const key = `${state.flowId}|${supported}|${state.seg.scopeGain}|${$('scopeFps').value}`;
+    const [title, hint] = scopeWaveText[state.seg.scopeWave] || scopeWaveText.luma;
+    $('scopeWaveTitle').textContent = title;
+    $('scopeWaveHint').textContent = hint;
+    renderScopeLine();
+    const thumbKey = `${state.flowId}|${scopePreviewSupported(s)}`;
+    if (thumbKey !== scope.thumbKey) {
+      scope.thumbKey = thumbKey;
+      scope.thumbRun++;
+      scope.thumbSeq = 0;
+      if (scope.thumb) { scope.thumb.close(); scope.thumb = null; }
+      $('scopeThumbOverlay').hidden = scopePreviewSupported(s);
+      $('scopeThumbOverlay').textContent = 'keine Vorschau für diesen Flow; Zeile über Zahl oder Schieber wählen';
+      if (scopePreviewSupported(s)) thumbLoop(scope.thumbRun);
+      drawThumb();
+    }
+    const key = `${state.flowId}|${supported}|${state.seg.scopeGain}|${$('scopeFps').value}|${state.seg.scopeWave}|${scopeLine()}`;
     if (key !== scope.key) {
       scope.key = key;
       scope.run++; // laufende Schleife beendet sich
@@ -1984,16 +2007,113 @@
       renderScopeTables();
       return;
     }
-    const size = `${$('scopeWave').clientWidth}x${$('scopeVector').clientWidth}x${window.devicePixelRatio || 1}`;
+    const size = `${$('scopeWave').clientWidth}x${$('scopeVector').clientWidth}x${$('scopeThumb').clientWidth}x${window.devicePixelRatio || 1}`;
     if (size !== scope.size) drawScope();
   }
 
   function leaveScope() {
     scope.key = '';
+    scope.thumbKey = '';
     scope.run++;
+    scope.thumbRun++;
   }
 
   $('scopeFps').addEventListener('change', () => render());
+
+  function scopePreviewSupported(s) {
+    if (!s.flow) return false;
+    if (s.flow.kind === 'video') return !!(s.video && s.video.pixelFormat && s.video.pixelFormat.previewSupported);
+    if (s.flow.kind === 'ndi') return !!(s.ndi && s.ndi.previewSupported);
+    return false;
+  }
+
+  // ---- Zeilenwahl: in der Oberfläche ab 1 gezählt, im Endpunkt ab 0 (-1 = alle Zeilen) ----
+  function scopeLines() { return scope.info ? scope.info.frameHeight : 1080; }
+  function scopeInterlaced() {
+    const s = state.snap;
+    return !!(s && s.flow && s.flow.kind === 'video' && s.video && /\d+i\d/.test(s.video.format));
+  }
+
+  function scopeLine() {
+    if (state.seg.scopeLineMode !== 'one') return -1;
+    return Math.min(Math.max(1, Math.round(+$('scopeLine').value) || 1), scopeLines()) - 1;
+  }
+
+  function renderScopeLine() {
+    const lines = scopeLines();
+    for (const id of ['scopeLine', 'scopeLineRange']) $(id).max = lines;
+    const one = state.seg.scopeLineMode === 'one';
+    const shown = scope.info && scope.info.line >= 0 ? scope.info.line + 1 : null;
+    const field = scopeInterlaced() ? ' des Halbbilds' : '';
+    $('scopeLineInfo').textContent = !one ? `alle ${fmt(lines, 0)} Zeilen${field}`
+      : `Zeile ${fmt(scopeLine() + 1, 0)} von ${fmt(lines, 0)}${field}` + (shown !== null && shown !== scopeLine() + 1 ? ' (wird übernommen …)' : '');
+  }
+
+  function setScopeLine(n) {
+    const v = Math.min(Math.max(1, Math.round(n) || 1), scopeLines());
+    $('scopeLine').value = v;
+    $('scopeLineRange').value = v;
+    state.seg.scopeLineMode = 'one';
+    document.querySelectorAll('[data-seg="scopeLineMode"] button').forEach(b => b.classList.toggle('active', b.dataset.v === 'one'));
+    render();
+    drawThumb();
+  }
+
+  $('scopeLine').addEventListener('change', (e) => setScopeLine(+e.target.value));
+  $('scopeLineRange').addEventListener('input', (e) => setScopeLine(+e.target.value));
+  $('scopeThumb').addEventListener('click', (e) => {
+    const r = scope.thumbRect;
+    if (!r) return;
+    const box = e.currentTarget.getBoundingClientRect();
+    const y = (e.clientY - box.top - r.y) / r.h;
+    if (y < 0 || y >= 1) return;
+    setScopeLine(Math.floor(y * scopeLines()) + 1);
+  });
+  document.querySelector('[data-seg="scopeLineMode"]').addEventListener('click', () => drawThumb());
+
+  // Vorschaubild für die Zeilenwahl: klein, ein Bild je Sekunde (gleicher Endpunkt wie die Vorschau).
+  async function thumbLoop(run) {
+    while (run === scope.thumbRun) {
+      const ok = await fetchThumb(run);
+      if (!ok && run === scope.thumbRun) await new Promise(r => setTimeout(r, 500));
+    }
+  }
+
+  async function fetchThumb(run) {
+    try {
+      const q = `flow=${encodeURIComponent(state.flowId)}&width=480&fps=1&quality=70&after=${scope.thumbSeq}`;
+      const res = await fetch(`api/preview/video?${q}`, { cache: 'no-store' });
+      if (run !== scope.thumbRun) return true;
+      if (!res.ok || res.status === 204) return false;
+      const seq = +res.headers.get('X-Preview-Sequence');
+      const blob = await res.blob();
+      if (run !== scope.thumbRun || seq === scope.thumbSeq) return true;
+      const bitmap = await createImageBitmap(blob);
+      if (run !== scope.thumbRun) { bitmap.close(); return true; }
+      if (scope.thumb) scope.thumb.close();
+      scope.thumb = bitmap;
+      scope.thumbSeq = seq;
+      drawThumb();
+      return true;
+    } catch (_) { return false; /* nächster Versuch */ }
+  }
+
+  function drawThumb() {
+    if (state.tab !== 'scope') return;
+    const { c, w, h, dpr } = scopeCanvas($('scopeThumb'));
+    const bmp = scope.thumb;
+    const iw = bmp ? bmp.width : 16, ih = bmp ? bmp.height : 9;
+    const k = Math.min(w / iw, h / ih);
+    const dw = iw * k, dh = ih * k, dx = (w - dw) / 2, dy = (h - dh) / 2;
+    scope.thumbRect = { x: dx / dpr, y: dy / dpr, w: dw / dpr, h: dh / dpr };
+    if (bmp) c.drawImage(bmp, dx, dy, dw, dh);
+    if (state.seg.scopeLineMode === 'one') {
+      const y = Math.round(dy + (scopeLine() + 0.5) / scopeLines() * dh) + 0.5;
+      c.strokeStyle = 'rgba(245,158,11,0.95)';
+      c.lineWidth = Math.max(1, dpr);
+      c.beginPath(); c.moveTo(dx, y); c.lineTo(dx + dw, y); c.stroke();
+    }
+  }
 
   async function scopeLoop(run) {
     while (run === scope.run) {
@@ -2005,8 +2125,8 @@
   async function fetchScope(run) {
     const overlay = $('scopeOverlay');
     try {
-      const q = `flow=${encodeURIComponent(state.flowId)}&views=luma,vector&gain=${state.seg.scopeGain}` +
-                `&fps=${$('scopeFps').value}&after=${scope.seq}`;
+      const q = `flow=${encodeURIComponent(state.flowId)}&views=${state.seg.scopeWave},vector&gain=${state.seg.scopeGain}` +
+                `&line=${scopeLine()}&fps=${$('scopeFps').value}&after=${scope.seq}`;
       const res = await fetch(`api/scope?${q}`, { cache: 'no-store' });
       if (run !== scope.run) return true;
       overlay.hidden = false;
@@ -2026,9 +2146,12 @@
       }
       for (const img of info.images || []) {
         const data = body.subarray(img.offset, img.offset + img.bytes);
-        const bitmap = scopeBitmap(img, img.view === 'vector' ? dilate(img, data) : data);
-        if (img.view === 'luma') scope.wave = bitmap;
-        if (img.view === 'vector') scope.vector = bitmap;
+        if (img.view === 'vector') {
+          scope.vector = scopeBitmap(img, dilate(img, data));
+        } else {
+          scope.wave = scopeBitmap(img, data, img.view);
+          scope.waveView = img.view; // Darstellung des Messbilds (kann nach einem Wechsel noch die alte sein)
+        }
       }
       scope.info = info;
       scope.seq = info.sequence;
@@ -2042,6 +2165,7 @@
       overlay.hidden = !stale;
       drawScope();
       renderScopeTables();
+      renderScopeLine();
       return true;
     } catch (_) { return false; /* nächster Versuch */ }
   }
@@ -2069,8 +2193,14 @@
     return out;
   }
 
-  // Intensität (8 Bit, logarithmisch vom Messgerät) als grüne Spur; drei Kanäle unverändert als R, G, B.
-  function scopeBitmap(img, data) {
+  // Intensität (8 Bit, logarithmisch vom Messgerät) als grüne Spur, die RGB-Parade je Abschnitt in R, G, B; drei
+  // Kanäle (Overlay) als R, G, B.
+  const kTint = { green: [0.45, 1, 0.6], r: [1, 0.35, 0.35], g: [0.35, 1, 0.45], b: [0.45, 0.6, 1] };
+  function scopeBitmap(img, data, view) {
+    const section = Math.max(1, Math.floor(img.width / 3));
+    const tintAt = view === 'rgbParade' ? (x) => [kTint.r, kTint.g, kTint.b][Math.min(2, Math.floor(x / section))]
+                                        : () => kTint.green;
+    const boost = (v) => (v ? 70 + v * 0.73 : 0); // schwache Punkte bleiben sichtbar
     const cv = document.createElement('canvas');
     cv.width = img.width;
     cv.height = img.height;
@@ -2082,11 +2212,11 @@
     for (let i = 0; i < n; i++) {
       const o = i * 4;
       if (img.channels === 3) {
-        d[o] = data[i * 3]; d[o + 1] = data[i * 3 + 1]; d[o + 2] = data[i * 3 + 2];
+        d[o] = boost(data[i * 3]); d[o + 1] = boost(data[i * 3 + 1]); d[o + 2] = boost(data[i * 3 + 2]);
       } else {
-        const v = data[i];
-        const g = v ? 70 + v * 0.73 : 0; // schwache Punkte bleiben sichtbar
-        d[o] = g * 0.45; d[o + 1] = g; d[o + 2] = g * 0.6;
+        const g = boost(data[i]);
+        const t = tintAt(i % img.width);
+        d[o] = g * t[0]; d[o + 1] = g * t[1]; d[o + 2] = g * t[2];
       }
       d[o + 3] = 255;
     }
@@ -2108,9 +2238,10 @@
 
   function drawScope() {
     if (state.tab !== 'scope') return;
-    scope.size = `${$('scopeWave').clientWidth}x${$('scopeVector').clientWidth}x${window.devicePixelRatio || 1}`;
+    scope.size = `${$('scopeWave').clientWidth}x${$('scopeVector').clientWidth}x${$('scopeThumb').clientWidth}x${window.devicePixelRatio || 1}`;
     drawWave();
     drawVector();
+    drawThumb();
   }
 
   function drawWave() {
@@ -2118,32 +2249,66 @@
     const pad = { l: 44 * dpr, r: 52 * dpr, t: 6 * dpr, b: 6 * dpr };
     const pw = w - pad.l - pad.r, ph = h - pad.t - pad.b;
     if (pw <= 0 || ph <= 0) return;
-    const yOf = (pct) => pad.t + (kScopeLevels - 0.5 - (64 + pct * 8.76)) / kScopeLevels * ph;
+    const view = scope.wave ? scope.waveView : state.seg.scopeWave;
+    const yCode = (code) => pad.t + (kScopeLevels - 0.5 - code) / kScopeLevels * ph; // Darstellungsbereich, 10-Bit-Codes
+    const yOf = (pct) => yCode(64 + pct * 8.76);
+    const hline = (y, x0 = pad.l, x1 = pad.l + pw) => {
+      y = Math.round(y) + 0.5;
+      c.beginPath(); c.moveTo(x0, y); c.lineTo(x1, y); c.stroke();
+    };
     if (scope.wave) {
       c.imageSmoothingEnabled = true;
       c.drawImage(scope.wave, pad.l, pad.t, pw, ph);
     }
+    const parade = view === 'ycbcrParade' || view === 'rgbParade';
+    const sw = pw / 3; // Breite eines Abschnitts der Parade
     c.font = `${11 * dpr}px ${C('--mono') || 'monospace'}`;
     c.textBaseline = 'middle';
     c.lineWidth = Math.max(1, dpr);
+    // Raster in % (bei der Y′CbCr-Parade nur im Abschnitt Y′)
+    const pctEnd = view === 'ycbcrParade' ? pad.l + sw : pad.l + pw;
     for (let p = 0; p <= 100; p += 10) {
-      const y = Math.round(yOf(p)) + 0.5;
+      const y = yOf(p);
       c.strokeStyle = p === 0 || p === 100 ? 'rgba(220,230,240,0.45)' : 'rgba(220,230,240,0.16)';
-      c.beginPath(); c.moveTo(pad.l, y); c.lineTo(pad.l + pw, y); c.stroke();
+      hline(y, pad.l, pctEnd);
       c.fillStyle = '#8193a8';
       c.textAlign = 'right';
-      c.fillText(`${p} %`, pad.l - 6 * dpr, y);
-      c.textAlign = 'left';
-      c.fillText(`${p * 7} mV`, pad.l + pw + 6 * dpr, y);
+      c.fillText(`${p} %`, pad.l - 6 * dpr, Math.round(y) + 0.5);
+      if (view !== 'ycbcrParade') {
+        c.textAlign = 'left';
+        c.fillText(`${p * 7} mV`, pad.l + pw + 6 * dpr, Math.round(y) + 0.5);
+      }
     }
-    // Grenzen nach EBU R 103 für Y′
+    if (view === 'ycbcrParade') {
+      // Cb und Cr: Mittellinie (0) und Rand ±0,5 (Codes 64 und 960), Werte rechts in mV (±350 mV)
+      for (const [code, label, strong] of [[960, '+350 mV', true], [736, '', false], [512, '0 mV', true], [288, '', false], [64, '−350 mV', true]]) {
+        c.strokeStyle = strong ? 'rgba(220,230,240,0.45)' : 'rgba(220,230,240,0.16)';
+        hline(yCode(code), pad.l + sw, pad.l + pw);
+        if (label) {
+          c.fillStyle = '#8193a8';
+          c.textAlign = 'left';
+          c.fillText(label, pad.l + pw + 6 * dpr, Math.round(yCode(code)) + 0.5);
+        }
+      }
+    }
+    // Grenzen nach EBU R 103: Y′ −1 … 103 %, R′G′B′ −5 … 105 %
     c.strokeStyle = 'rgba(245,158,11,0.8)';
     c.setLineDash([6 * dpr, 4 * dpr]);
-    for (const p of [-1, 103]) {
-      const y = Math.round(yOf(p)) + 0.5;
-      c.beginPath(); c.moveTo(pad.l, y); c.lineTo(pad.l + pw, y); c.stroke();
-    }
+    const limits = view === 'rgbParade' || view === 'rgbOverlay' ? [-5, 105] : [-1, 103];
+    for (const p of limits) hline(yOf(p), pad.l, view === 'ycbcrParade' ? pad.l + sw : pad.l + pw);
     c.setLineDash([]);
+    if (parade) {
+      const names = view === 'rgbParade' ? ['R′', 'G′', 'B′'] : ['Y′', 'Cb', 'Cr'];
+      const colors = view === 'rgbParade' ? ['#f87171', '#4ade80', '#60a5fa'] : ['#8193a8', '#8193a8', '#8193a8'];
+      c.strokeStyle = 'rgba(220,230,240,0.35)';
+      for (let k = 1; k < 3; k++) {
+        const x = Math.round(pad.l + k * sw) + 0.5;
+        c.beginPath(); c.moveTo(x, pad.t); c.lineTo(x, pad.t + ph); c.stroke();
+      }
+      c.textAlign = 'left';
+      c.textBaseline = 'top';
+      names.forEach((n, k) => { c.fillStyle = colors[k]; c.fillText(n, pad.l + k * sw + 6 * dpr, pad.t + 4 * dpr); });
+    }
     c.strokeStyle = 'rgba(220,230,240,0.25)';
     c.strokeRect(pad.l + 0.5, pad.t + 0.5, pw - 1, ph - 1);
   }
@@ -2228,7 +2393,7 @@
     rows.push(['Bildpunkte', fmt(l.pixels, 0)]);
     kv($('scopeLevels'), rows);
     kv($('scopeColor'), [
-      ['Messbild', `${info.frameWidth} × ${info.frameHeight}${info.line >= 0 ? ', Zeile ' + info.line : ''}`],
+      ['Messbild', `${info.frameWidth} × ${info.frameHeight}${info.line >= 0 ? ', nur Zeile ' + (info.line + 1) : ''}`],
       ['Farbraum (colorimetry)', info.colorimetry + (info.colorimetryGiven ? '' : ' (keine Angabe, angenommen)')],
       ['Matrix', info.matrix + (info.matrixFallback ? ' (Farbraum ohne eigene Matrix, BT709 benutzt)' : '')],
       ['Kennlinie (TCS)', info.tcs + (info.tcs !== 'SDR' ? ' (Raster in % für SDR)' : '')],

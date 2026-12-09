@@ -305,15 +305,31 @@
       <!-- Waveform und Vektorskop (ADR 0013) -->
       <section data-view="scope" class="view">
         <div class="toolbar">
+          <div class="seg" data-seg="scopeWave"><button data-v="luma" class="active">Luma</button><button data-v="ycbcrParade">Y′CbCr-Parade</button><button data-v="rgbParade">RGB-Parade</button><button data-v="rgbOverlay">RGB-Overlay</button></div>
           <div class="seg" data-seg="scopeGain"><button data-v="1" class="active">Vektor ×1</button><button data-v="5">Vektor ×5</button></div>
           <label class="ctl">Bilder/s <select id="scopeFps"><option value="1">1</option><option value="5" selected>5</option><option value="10">10</option></select></label>
           <span class="hint" id="scopeSource"></span>
         </div>
         <div class="grid scope">
-          <figure class="card"><figcaption>Luma-Waveform <span class="hint">Y′ in % (links) und mV (rechts, 700 mV = 100 %); gestrichelt: Grenzen EBU R 103 (−1 % / 103 %)</span></figcaption>
+          <figure class="card"><figcaption><span id="scopeWaveTitle">Luma-Waveform</span> <span class="hint" id="scopeWaveHint"></span></figcaption>
             <div class="scope-frame wave"><canvas id="scopeWave"></canvas><div class="preview-overlay" id="scopeOverlay">warte auf Messbild …</div></div></figure>
           <figure class="card"><figcaption>Vektorskop <span class="hint">Cb nach rechts, Cr nach oben; Kästchen: Farbbalken 75 %, Punkte: 100 %; Linie: Hauttöne</span></figcaption>
             <div class="scope-frame vector"><canvas id="scopeVector"></canvas></div></figure>
+        </div>
+        <div class="card">
+          <div class="card-head">
+            <h3>Zeilenwahl <span class="hint" id="scopeLineInfo"></span></h3>
+            <div class="inline-controls">
+              <div class="seg" data-seg="scopeLineMode"><button data-v="all" class="active">Alle Zeilen</button><button data-v="one">Eine Zeile</button></div>
+              <label class="ctl">Zeile <input type="number" id="scopeLine" min="1" value="1" step="1"></label>
+            </div>
+          </div>
+          <div class="scope-line">
+            <div class="scope-thumb"><canvas id="scopeThumb"></canvas><div class="preview-overlay" id="scopeThumbOverlay" hidden></div></div>
+            <input type="range" id="scopeLineRange" min="1" max="1080" value="1" aria-label="Zeile">
+          </div>
+          <p class="note">Ein Klick ins Bild oder der Schieber wählt eine Zeile; Waveform und Vektorskop zeigen dann nur diese Zeile
+            (gezählt im Speicher, bei Zeilensprung im Halbbild). Die Pegelprüfung gilt weiter für das ganze Bild.</p>
         </div>
         <div class="grid two">
           <div class="card"><h3>Pegelprüfung <span class="hint">letztes Messbild, alle Bildpunkte</span></h3><table class="kv" id="scopeLevels"></table></div>

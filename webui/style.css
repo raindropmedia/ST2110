@@ -190,6 +190,10 @@ table.flows td.wrap.note { color: var(--muted); }
 .scope-frame.wave { aspect-ratio: 16 / 10; }
 .scope-frame.vector { aspect-ratio: 1 / 1; max-width: 560px; margin: 0 auto; }
 .scope-frame canvas { width: 100%; height: 100%; display: block; }
+.scope-line { display: flex; flex-direction: column; gap: 6px; max-width: 480px; }
+.scope-thumb { position: relative; background: #000; border-radius: 6px; overflow: hidden; aspect-ratio: 16 / 9; cursor: crosshair; }
+.scope-thumb canvas { width: 100%; height: 100%; display: block; }
+#scopeLine { width: 6em; }
 .meters { display: flex; gap: 6px; align-items: flex-end; overflow-x: auto; padding: 4px 0 2px; min-height: 230px; }
 .meter { display: flex; flex-direction: column; align-items: center; gap: 4px; min-width: 30px; }
 .meter .bar { position: relative; width: 16px; height: 180px; border-radius: 3px; overflow: hidden;

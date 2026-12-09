@@ -2,7 +2,7 @@
 
 - Status: vorgeschlagen (Entwurf; umgesetzt: Schritt 1 Kolorimetrie aus dem SDP, `src/core/Colorimetry`; Schritt 2
   Kern `src/core/VideoScope` mit Tests; Schritt 3 `src/core/ScopeMonitor`, `GET /api/scope`, Demo mit Störung
-  „Pegelfehler“ und Tab „Waveform/Vektor“)
+  „Pegelfehler“ und Tab „Waveform/Vektor“; Schritt 4 Paraden, RGB-Overlay und Zeilenwahl im Vorschaubild)
 - Datum: 2026-12-07
 
 ## Kontext
@@ -105,8 +105,12 @@ Ausgangslage im Code:
 - Die **Graticule** zeichnet der Browser selbst in den Canvas (scharf bei jeder Größe): Waveform in % und mV
   (0 mV/0 %, 700 mV/100 %, Linien bei den Grenzen von Narrow und EBU R 103), Vektorskop mit den Zielfeldern der
   Farbbalken für 75 % und 100 % passend zur Kolorimetrie und der Hauttonlinie. Spur grün bzw. R/G/B in der Parade.
-- Eigener Tab „Waveform/Vektor“ (Schritt 3: Luma-Waveform, Vektorskop ×1/×5, 1/5/10 Messbilder/s, Tabelle der
-  Pegelprüfung und Farbangaben); Paraden, Overlay und Zeilenwahl mit Markierung in der Vorschau folgen in Schritt 4.
+- Eigener Tab „Waveform/Vektor“: Luma-Waveform, Y′CbCr-Parade, RGB-Parade und RGB-Overlay (Raster je
+  Darstellung: Y′-Grenzen −1/103 %, R′G′B′-Grenzen −5/105 %, Cb/Cr mit Mittellinie und ±350 mV), Vektorskop ×1/×5,
+  1/5/10 Messbilder/s, Tabelle der Pegelprüfung und Farbangaben.
+- Zeilenwahl: kleines Vorschaubild (480 Bildpunkte, 1 Bild/s über `/api/preview/video`) mit Markierung der Zeile;
+  Klick, Schieber oder Zahl wählt sie. Gezählt wird ab 1 in den Zeilen des Speichers (bei Zeilensprung im Halbbild),
+  die Markierung liegt anteilig im Vollbild. Die Pegelprüfung gilt weiter für das ganze Bild.
 - Endpunkt im Kommentar von `WebServer.h` und in der README-Tabelle.
 
 ### Demo
@@ -115,6 +119,9 @@ Ausgangslage im Code:
   Demo und Hardware denselben Code nutzen; die Störung „Pegelfehler“ setzt gezielt unzulässige Werte (Superweiß
   {1000}, Unterschwarz {20} und Rot außerhalb des Gamuts in drei Feldern bei 80 … 90 % der Bildhöhe,
   `drawLevelFaultsRfc4175`/`drawLevelFaultsUyvy8`). NDI-Flows der Demo werten ein UYVY-Testbild aus.
+- Vorschau und Messbild der Demo zeigen dasselbe Bild: Die Generatoren im Transportformat übernehmen die Variante
+  (Lage der Farbbalken) des Vorschau-Testbilds, und die Störfelder erscheinen auch in der Vorschau, so wie ein
+  Monitor sie zeigt (`drawLevelFaultsRgb8`: Superweiß weiß, Unterschwarz schwarz, Rot begrenzt).
 - Auch das saubere Testbild hat Gamutfehler: An den Kanten der Farbbalken teilen sich zwei Bildpunkte verschiedener
   Farbe ein Chromapaar (4:2:2), das ergibt je Zeile ein Paar außerhalb von −5 … 105 %. Echte Messgeräte zeigen das
   ebenso (deshalb der Tiefpass in EBU R 103, siehe offene Fragen).

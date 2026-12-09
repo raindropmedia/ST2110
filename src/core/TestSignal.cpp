@@ -233,7 +233,7 @@ void packUnit(const PixelFormat& pf, const Rgb8* row0, const Rgb8* row1, uint32_
 } // namespace
 
 PixelPatternGenerator::PixelPatternGenerator(const PixelFormat& format, uint32_t width, uint32_t height,
-                                             bool interlaced)
+                                             bool interlaced, int variant)
     : format_(format), width_(width), height_(height), interlaced_(interlaced) {
     rowsPerUnit_ = format.sampling == Sampling::Ycbcr420 ? 2 : 1;
     // Spalten je Pixelgruppe in einer Einheitszeile (4:2:0: eine Gruppe deckt rowsPerUnit_ Zeilen ab)
@@ -259,9 +259,9 @@ PixelPatternGenerator::PixelPatternGenerator(const PixelFormat& format, uint32_t
     }
 
     PreviewImage image;
-    renderTestPattern(image, width, height, 0.5, 0, false);
+    renderTestPattern(image, width, height, 0.5, variant, false);
     PreviewImage flash;
-    renderTestPattern(flash, width, height, 0.0, 0, false);
+    renderTestPattern(flash, width, height, 0.0, variant, false);
     auto rowOf = [&](const PreviewImage& img, uint32_t y) {
         return reinterpret_cast<const Rgb8*>(img.rgb.data() + static_cast<size_t>(y) * width * 3);
     };
@@ -315,7 +315,8 @@ void PixelPatternGenerator::render(uint8_t* dst, double t, bool secondField) con
     }
 }
 
-PlanarPatternGenerator::PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth)
+PlanarPatternGenerator::PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth,
+                                               int variant)
     : width_(width & ~1u), height_(height), interlaced_(interlaced), depth_(depth) {
     barsEnd_ = height * 2 / 3;
     rampEnd_ = height * 5 / 6;
@@ -323,9 +324,9 @@ PlanarPatternGenerator::PlanarPatternGenerator(uint32_t width, uint32_t height, 
     boxY_ = barsEnd_ + (rampEnd_ - barsEnd_ - std::min(box_, rampEnd_ - barsEnd_)) / 2;
     const PixelFormat pf{Sampling::Ycbcr422, depth};
     PreviewImage image;
-    renderTestPattern(image, width_, height, 0.5, 0, false);
+    renderTestPattern(image, width_, height, 0.5, variant, false);
     PreviewImage flash;
-    renderTestPattern(flash, width_, height, 0.0, 0, false);
+    renderTestPattern(flash, width_, height, 0.0, variant, false);
     auto build = [&](const PreviewImage& img, uint32_t y) {
         Line line;
         line.y.resize(width_);
@@ -476,6 +477,24 @@ void drawLevelFaultsUyvy8(uint8_t* frame, uint32_t width, uint32_t lines, size_t
         p[1] = static_cast<uint8_t>(c.y >> 2);
         p[2] = static_cast<uint8_t>(c.cr >> 2);
         p[3] = static_cast<uint8_t>(c.y >> 2);
+    });
+}
+
+void drawLevelFaultsRgb8(uint8_t* rgb, uint32_t width, uint32_t height) {
+    constexpr double kr = 0.2126, kb = 0.0722;
+    forFaultPairs(width, height, [&](uint32_t row, uint32_t x, const Ycbcr10& c) {
+        const double y = (c.y - 64) / 876.0, cb = (c.cb - 512) / 896.0, cr = (c.cr - 512) / 896.0;
+        const double r = y + 2 * (1 - kr) * cr, b = y + 2 * (1 - kb) * cb;
+        const double g = (y - kr * r - kb * b) / (1 - kr - kb);
+        const auto clip = [](double v) {
+            return static_cast<uint8_t>(std::lround(std::clamp(v, 0.0, 1.0) * 255));
+        };
+        for (uint32_t dx = 0; dx < 2 && x + dx < width; ++dx) {
+            uint8_t* p = rgb + (static_cast<size_t>(row) * width + x + dx) * 3;
+            p[0] = clip(r);
+            p[1] = clip(g);
+            p[2] = clip(b);
+        }
     });
 }
 

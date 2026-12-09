@@ -12,6 +12,7 @@ namespace st2110 {
 
 namespace {
 constexpr uint32_t kRate = 50;
+constexpr int kPatternVariant = 3; // Farbbalken verschoben, damit sich NDI von den ST-2110-Flows abhebt
 constexpr int64_t kPeriod100ns = 10'000'000 / kRate;
 constexpr uint32_t kSampleRate = 48000;
 constexpr uint16_t kChannels = 2;
@@ -41,7 +42,7 @@ void DemoNdiStream::runScope() {
     // Eigener Thread: die Auswertung eines 1080p-Bildes dauert länger als eine Bildperiode.
     constexpr uint32_t kWidth = 1920;
     constexpr uint32_t kHeight = 1080;
-    PlanarPatternGenerator generator(kWidth, kHeight, false, 8);
+    PlanarPatternGenerator generator(kWidth, kHeight, false, 8, kPatternVariant);
     std::vector<uint16_t> y(generator.lumaSamples()), cb(generator.chromaSamples()),
         cr(generator.chromaSamples());
     std::vector<uint8_t> uyvy(static_cast<size_t>(kWidth) * 2 * kHeight);
@@ -137,7 +138,11 @@ void DemoNdiStream::run() {
             const PreviewSettings settings = preview.settings();
             const uint32_t width = std::min<uint32_t>(settings.maxWidth, 1920) & ~1u;
             PreviewImage image;
-            renderTestPattern(image, width, std::max<uint32_t>(2, width * 1080 / 1920), t, 3, glitch);
+            renderTestPattern(image, width, std::max<uint32_t>(2, width * 1080 / 1920), t, kPatternVariant,
+                              glitch);
+            if (levelFault_ != nullptr && levelFault_->load()) {
+                drawLevelFaultsRgb8(image.rgb.data(), image.width, image.height);
+            }
             if (encodeJpeg(image, settings.quality)) {
                 image.rgb = {};
                 preview.put(std::move(image), monitor_->clockNow());

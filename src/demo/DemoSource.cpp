@@ -501,6 +501,7 @@ void DemoSource::previewLoop() {
     // Testbilder im Transportformat für die Messbilder, je Flow (bleiben bis zum Ende der Schleife)
     struct ScopeSource {
         VideoFormat format;
+        int variant = 0; // wie im Vorschaubild (Lage der Farbbalken)
         std::unique_ptr<PixelPatternGenerator> generator;
         std::vector<uint8_t> frame;
     };
@@ -524,10 +525,11 @@ void DemoSource::previewLoop() {
                 ScopeSource& src = scopeSources[job.monitor->id()];
                 const VideoFormat& f = job.format;
                 if (!src.generator || src.format.width != f.width || src.format.height != f.height ||
-                    src.format.interlaced != f.interlaced) {
+                    src.format.interlaced != f.interlaced || src.variant != job.index) {
                     src.format = f;
-                    src.generator =
-                        std::make_unique<PixelPatternGenerator>(f.pixel, f.width, f.height, f.interlaced);
+                    src.variant = job.index;
+                    src.generator = std::make_unique<PixelPatternGenerator>(f.pixel, f.width, f.height,
+                                                                            f.interlaced, job.index);
                     src.frame.assign(src.generator->frameBytes(), 0);
                 }
                 const double now = job.monitor->clockNow();
@@ -553,6 +555,9 @@ void DemoSource::previewLoop() {
             const uint32_t height = std::max<uint32_t>(2, width * job.format.height / job.format.width);
             PreviewImage image;
             renderTestPattern(image, width, height, now, job.index, job.glitch);
+            if (levelFault_) { // gleiche Felder wie im Messbild, damit die Zeilenwahl sie trifft
+                drawLevelFaultsRgb8(image.rgb.data(), image.width, image.height);
+            }
             if (encodeJpeg(image, settings.quality)) {
                 image.rgb = {};
                 preview.put(std::move(image), now);
