@@ -146,6 +146,14 @@ Zeilensegmente trägt, sonst „BPM (oder GPM)“. Die Vorschau rechnet nur YCbC
 erzeugt der Messplatz selbst als Pixelgruppen (für 4:2:2 10 Bit bitgleich zum bisherigen Testbild). 4:2:2 10 Bit mit BPM läuft wie
 bisher über `st20p_tx`, alle anderen Formate und GPM über `st20_tx` (Frame-Ebene); 4:2:0 nur progressiv. Noch nicht auf Hardware
 geprüft (ADR 0009).
+**Testbilder:** `pattern=<schlüssel>` bei `--tx-video` und `--tx-jxs` bzw. die Auswahl „Testbild“ im Tab „Testsender“ (beim Überfahren eines Eintrags
+erscheint sein Anwendungsfall; die Texte stehen in `src/core/TestPattern.cpp` und kommen mit `GET /api/tx` als `patterns`). `bars75` (Vorgabe: Farbbalken 75 %,
+Grautreppe, laufendes Quadrat, Sekunden-Blitz), `bars100` (Pegel, Farbtreue, Kanalvertauschung), `black`/`white`/`gray` (Vollflächen: Schwarz-/Spitzenwert,
+Ruhedatenrate), `ramp` (Rampen in Grau, Rot, Grün, Blau mit allen Stufen der Tiefe: Bittiefe, Bänder), `checker` (Schachbrett mit rotem Rand und Rot-Grün-Gitter im
+Bildpunktabstand: Geometrie, Chroma-Abtastung), `pathological` (Extremwerte für Pixelpackung und Encoder; nur angenähert, das SDI-Prüffeld nach RP 178 braucht
+Rohwerte), `counter` (32-Bit-Binärfeld und achtstellige Zahl je Bild bzw. Halbbild, dazu laufendes Quadrat: Verluste, Doppelbilder, Versatz), `zoneplate`
+(Auflösung, Aliasing; hohe Datenrate bei JPEG XS), `noise` (deterministisches Rauschen: ungünstigster Fall für Kompression). Alle Muster gelten für alle 16
+Pixelformate und JPEG XS; außer `bars75` und `counter` ändert sich das Bild nicht (der Testsender berechnet es einmal und kopiert es je Bild).
 
 **NMOS (IS-04/IS-05, ohne Registry):** `--nmos 0.0.0.0:8091` startet eine Node API (v1.3) und eine Connection API (v1.1) und kündigt den Knoten per mDNS
 (`_nmos-node._tcp`) an; `--nmos-address` und `--nmos-label` passen Adresse und Namen an. Die Testsender erscheinen als Sender (Starten, Stoppen, Ziel ändern per

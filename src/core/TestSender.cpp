@@ -329,7 +329,8 @@ nlohmann::json TestSender::toJson() const {
                                  {"sampling", v.pixel.sdpSampling()},
                                  {"depth", v.pixel.depth},
                                  {"packing", packingName(f.video->packing)},
-                                 {"startVrx", f.video->startVrx}};
+                                 {"startVrx", f.video->startVrx},
+                                 {"pattern", testPatternKey(f.video->pattern)}};
         } else if (f.anc) {
             item["anc"] =
                 json{{"rate", frameRateName(f.anc->format.rate)}, {"interlaced", f.anc->format.interlaced}};
@@ -342,7 +343,8 @@ nlohmann::json TestSender::toJson() const {
                                {"depth", v.pixel.depth},
                                {"bppNumerator", f.jxs->bppNumerator},
                                {"bppDenominator", f.jxs->bppDenominator},
-                               {"packetization", f.jxs->packetization}};
+                               {"packetization", f.jxs->packetization},
+                               {"pattern", testPatternKey(f.jxs->pattern)}};
         } else if (f.ndi) {
             const auto& v = f.ndi->format;
             item["ndi"] = json{{"source", f.ndi->source},
@@ -363,7 +365,16 @@ nlohmann::json TestSender::toJson() const {
         }
         flows.push_back(std::move(item));
     }
-    return json{{"port", portName_}, {"localIp", localIp_}, {"maxFlows", maxFlows_}, {"flows", flows}};
+    // Auswahl der Testbilder mit Anwendungsfall (Hinweis in der Oberfläche); gilt für Video und JPEG XS
+    json patterns = json::array();
+    for (const auto& p : testPatterns()) {
+        patterns.push_back(json{{"key", p.key}, {"name", p.name}, {"usage", p.usage}});
+    }
+    return json{{"port", portName_},
+                {"localIp", localIp_},
+                {"maxFlows", maxFlows_},
+                {"patterns", patterns},
+                {"flows", flows}};
 }
 
 } // namespace st2110

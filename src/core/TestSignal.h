@@ -1,9 +1,11 @@
 #pragma once
 
 #include "core/PixelFormat.h"
+#include "core/TestPattern.h"
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace st2110 {
@@ -18,6 +20,8 @@ struct Ycbcr10 {
 // RGB (8 Bit, voller Bereich) nach YCbCr 10 Bit, BT.709, begrenzter Bereich.
 Ycbcr10 rgbToYcbcr709(uint8_t r, uint8_t g, uint8_t b);
 
+class PixelPatternGenerator;
+
 // Testbild für den Testsender im Transportformat von ST 2110-20 (YCbCr 4:2:2, 10 Bit, RFC 4175, je 2
 // Bildpunkte 5 Byte Cb Y0 Cr Y1, Big Endian). Gleicher Inhalt wie renderTestPattern() der Vorschau:
 // 75-%-Farbbalken, Grautreppe, ein waagerecht laufendes Quadrat und ein Blitz am Anfang jeder Sekunde
@@ -25,8 +29,11 @@ Ycbcr10 rgbToYcbcr709(uint8_t r, uint8_t g, uint8_t b);
 // das Quadrat gezeichnet, damit ein Kern 1080p50 sicher schafft.
 class TestPatternGenerator {
   public:
-    // width muss gerade sein; height ist die Bildhöhe (bei Zeilensprung die des Vollbilds).
-    TestPatternGenerator(uint32_t width, uint32_t height, bool interlaced);
+    // width muss gerade sein; height ist die Bildhöhe (bei Zeilensprung die des Vollbilds). Andere Muster als
+    // Bars75 erzeugt ein PixelPatternGenerator für YCbCr 4:2:2 10 Bit (gleiche Bytes).
+    TestPatternGenerator(uint32_t width, uint32_t height, bool interlaced,
+                         TestPattern pattern = TestPattern::Bars75);
+    ~TestPatternGenerator();
 
     // Bytes einer Zeile ohne Füllbytes.
     size_t lineBytes() const { return lineBytes_; }
@@ -34,8 +41,10 @@ class TestPatternGenerator {
     uint32_t linesPerFrame() const { return interlaced_ ? height_ / 2 : height_; }
 
     // Schreibt ein Bild (bzw. Halbbild: secondField wählt die ungeraden Zeilen) nach dst. linesize ist
-    // der Abstand zweier Zeilen in dst (>= lineBytes()). timeSec bestimmt Lage des Quadrats und Blitz.
-    void render(uint8_t* dst, size_t linesize, double timeSec, bool secondField = false) const;
+    // der Abstand zweier Zeilen in dst (>= lineBytes()). timeSec bestimmt Lage des Quadrats und Blitz,
+    // frameIndex den Stand des Bildzählers.
+    void render(uint8_t* dst, size_t linesize, double timeSec, bool secondField = false,
+                uint64_t frameIndex = 0) const;
 
   private:
     enum class Band { Bars, Ramp, Bottom };
@@ -53,7 +62,8 @@ class TestPatternGenerator {
     std::vector<uint8_t> rampLine_;
     std::vector<uint8_t> bottomLine_;
     std::vector<uint8_t> flashLine_;
-    std::vector<uint8_t> boxPair_; // ein Paar Bildpunkte in der Farbe des Quadrats
+    std::vector<uint8_t> boxPair_;                   // ein Paar Bildpunkte in der Farbe des Quadrats
+    std::unique_ptr<PixelPatternGenerator> generic_; // für alle Muster außer Bars75
 };
 
 // Testbild für beliebige Pixelformate nach ST 2110-20: derselbe Inhalt wie TestPatternGenerator, aber in der
@@ -67,8 +77,10 @@ class TestPatternGenerator {
 // mit Zeilensprung gibt es nicht. Bei 4:2:2 mit 10 Bit ist die Ausgabe bitgleich zu TestPatternGenerator.
 class PixelPatternGenerator {
   public:
-    // width muss ein Vielfaches der Pixelgruppe sein, height bei 4:2:0 gerade.
-    PixelPatternGenerator(const PixelFormat& format, uint32_t width, uint32_t height, bool interlaced);
+    // width muss ein Vielfaches der Pixelgruppe sein, height bei 4:2:0 gerade. Andere Muster als Bars75
+    // werden einmal als ganzes Bild berechnet und je Bild nur kopiert (Speicher: ein Vollbild).
+    PixelPatternGenerator(const PixelFormat& format, uint32_t width, uint32_t height, bool interlaced,
+                          TestPattern pattern = TestPattern::Bars75);
 
     // Bytes eines Bildes bzw. Halbbildes (Größe des Puffers).
     size_t frameBytes() const { return unitBytes_ * unitsPerFrame(); }
@@ -76,14 +88,20 @@ class PixelPatternGenerator {
     size_t lineBytes() const { return lineBytes_; }
     uint32_t linesPerFrame() const { return interlaced_ ? height_ / 2 : height_; }
 
-    // Schreibt ein Bild (Halbbild) lückenlos nach dst (frameBytes() Byte).
-    void render(uint8_t* dst, double timeSec, bool secondField = false) const;
+    // Schreibt ein Bild (Halbbild) lückenlos nach dst (frameBytes() Byte). frameIndex: Stand des Bildzählers.
+    void render(uint8_t* dst, double timeSec, bool secondField = false, uint64_t frameIndex = 0) const;
 
     // Eine einzelne Zeile (Einheit) als Bytefolge, zum Prüfen: Bildzeile y (bei 4:2:0 Blockzeile y/2).
     const PixelFormat& format() const { return format_; }
 
   private:
     uint32_t unitsPerFrame() const;
+    void buildFrame();
+    void fillRect(uint8_t* dst, const OverlayRect& rect, bool secondField) const;
+    TestPattern pattern_;
+    std::vector<uint8_t> frame_;             // ganzes Bild, eine Einheit je Blockzeile (nicht Bars75)
+    std::vector<uint8_t> overlayGroups_[3];  // Pixelgruppe je OverlayColor
+    mutable std::vector<OverlayRect> rects_; // Arbeitsspeicher von render()
     size_t unitBytes_ = 0;
     size_t lineBytes_ = 0;
     PixelFormat format_;
@@ -110,7 +128,8 @@ class PixelPatternGenerator {
 class PlanarPatternGenerator {
   public:
     // width gerade; depth 8, 10 oder 12
-    PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth);
+    PlanarPatternGenerator(uint32_t width, uint32_t height, bool interlaced, int depth,
+                           TestPattern pattern = TestPattern::Bars75);
 
     uint32_t width() const { return width_; }
     uint32_t linesPerFrame() const { return interlaced_ ? height_ / 2 : height_; }
@@ -118,7 +137,8 @@ class PlanarPatternGenerator {
     size_t lumaSamples() const { return static_cast<size_t>(width_) * linesPerFrame(); }
     size_t chromaSamples() const { return static_cast<size_t>(width_ / 2) * linesPerFrame(); }
 
-    void render(uint16_t* y, uint16_t* cb, uint16_t* cr, double timeSec, bool secondField = false) const;
+    void render(uint16_t* y, uint16_t* cb, uint16_t* cr, double timeSec, bool secondField = false,
+                uint64_t frameIndex = 0) const;
 
   private:
     struct Line {
@@ -134,6 +154,10 @@ class PlanarPatternGenerator {
     uint32_t boxY_;
     Line bars_, ramp_, bottom_, flash_;
     uint16_t boxY16_ = 0, boxCb_ = 0, boxCr_ = 0;
+    TestPattern pattern_;
+    std::vector<uint16_t> fullY_, fullCb_, fullCr_; // ganzes Bild (nicht Bars75)
+    uint16_t overlay_[3][3] = {};                   // Y, Cb, Cr je OverlayColor
+    mutable std::vector<OverlayRect> rects_;
 };
 
 // Testton (wie generateTestTone: 1 kHz links mit EBU-Kennung, 2 kHz rechts, −18 dBFS) als PCM Big Endian

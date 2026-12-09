@@ -336,8 +336,8 @@ struct TxSession : TxBackend::Session {
             ops.framebuff_cnt = 3;
             ops.start_vrx = v.startVrx;
             ops.flags = ST20P_TX_FLAG_BLOCK_GET;
-            pattern =
-                std::make_unique<TestPatternGenerator>(v.format.width, v.format.height, v.format.interlaced);
+            pattern = std::make_unique<TestPatternGenerator>(v.format.width, v.format.height,
+                                                             v.format.interlaced, v.pattern);
             video = st20p_tx_create(mtl, &ops);
             if (video == nullptr) {
                 error = "st20p_tx_create fehlgeschlagen (Format, Adresse, Sendeport; Details im MTL-Log).";
@@ -615,8 +615,8 @@ struct TxSession : TxBackend::Session {
         ops.start_vrx = v.startVrx;
         ops.get_next_frame = &TxSession::onFramedNext;
         ops.notify_frame_done = &TxSession::onFramedDone;
-        pixelPattern = std::make_unique<PixelPatternGenerator>(v.format.pixel, v.format.width,
-                                                               v.format.height, v.format.interlaced);
+        pixelPattern = std::make_unique<PixelPatternGenerator>(
+            v.format.pixel, v.format.width, v.format.height, v.format.interlaced, v.pattern);
         framed = st20_tx_create(mtl, &ops);
         if (framed == nullptr) {
             error =
@@ -677,7 +677,8 @@ struct TxSession : TxBackend::Session {
         if (!jxsEncoder) {
             return false;
         }
-        planar = std::make_unique<PlanarPatternGenerator>(f.width, f.height, f.interlaced, f.pixel.depth);
+        planar = std::make_unique<PlanarPatternGenerator>(f.width, f.height, f.interlaced, f.pixel.depth,
+                                                          j.pattern);
 
         struct st22_tx_ops ops {};
         ops.name = flow.label.c_str();
@@ -737,7 +738,8 @@ struct TxSession : TxBackend::Session {
                 continue;
             }
             const bool secondField = format.interlaced && (index % 2 == 1);
-            planar->render(y.data(), cb.data(), cr.data(), static_cast<double>(index) / rate, secondField);
+            planar->render(y.data(), cb.data(), cr.data(), static_cast<double>(index) / rate, secondField,
+                           index);
             auto* out = static_cast<uint8_t*>(st22_tx_get_fb_addr(jxsTx, producer));
             size_t size = 0;
             if (out == nullptr || !jxsEncoder->encode(y.data(), cb.data(), cr.data(), out,
@@ -773,7 +775,7 @@ struct TxSession : TxBackend::Session {
             }
             const bool secondField = format.interlaced && (index % 2 == 1);
             auto* buffer = static_cast<uint8_t*>(st20_tx_get_framebuffer(framed, producer));
-            pixelPattern->render(buffer, static_cast<double>(index) / rate, secondField);
+            pixelPattern->render(buffer, static_cast<double>(index) / rate, secondField, index);
             slots[producer].secondField = secondField;
             slots[producer].state = 1;
             producer = static_cast<uint16_t>((producer + 1) % kFramedBuffers);
@@ -795,7 +797,7 @@ struct TxSession : TxBackend::Session {
             const bool secondField = format.interlaced && (index % 2 == 1);
             frame->second_field = secondField;
             pattern->render(static_cast<uint8_t*>(frame->addr[0]), frame->linesize[0],
-                            static_cast<double>(index) / rate, secondField);
+                            static_cast<double>(index) / rate, secondField, index);
             st20p_tx_put_frame(video, frame);
             ++index;
         }
