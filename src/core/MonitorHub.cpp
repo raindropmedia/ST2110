@@ -34,7 +34,8 @@ MonitorHub::MonitorHub(HubConfig config, Clock clock)
         };
     }
     startSec_ = clock_();
-    levelPool_ = std::make_unique<LevelCheckPool>(config_.levels.enabled ? config_.levels.threads : 0u);
+    // Auch ohne Dauerprüfung: die Messbilder (/api/scope) laufen über denselben Pool.
+    levelPool_ = std::make_unique<LevelCheckPool>(std::max(1u, config_.levels.threads));
     discoveryStatus_ = json{
         {"interface", config_.discoverInterface.empty() ? json(nullptr) : json(config_.discoverInterface)},
         {"active", false}};

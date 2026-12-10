@@ -1,12 +1,13 @@
 #include "mtl/MtlSource.h"
 
 #include "core/AncAnalyzer.h"
+#include "core/FrameCheck.h"
 #include "core/TestSender.h"
 #include "core/TestSignal.h"
+#include "ndi/NdiSource.h"
 #ifdef ST2110_WITH_SVT_JPEGXS
 #include "jxs/JxsDecoder.h"
 #include "jxs/JxsEncoder.h"
-#include "ndi/NdiSource.h"
 #endif
 
 #include <algorithm>
@@ -860,6 +861,10 @@ class PreviewWorker {
     std::thread thread_;
 };
 
+// Rahmenpuffer je Videositzung und davon höchstens im Prüfpool gehaltene (ADR 0013, Schritt 6).
+constexpr uint16_t kVideoFrameBuffers = 6;
+constexpr unsigned kCheckHeldFrames = 3;
+
 // Eine MTL-Sitzung je Flow; priv der Rückrufe zeigt auf diese Struktur.
 struct FlowSession {
     std::shared_ptr<FlowMonitor> monitor;
@@ -876,6 +881,10 @@ struct FlowSession {
     bool passKnown = false;
     PreviewWorker* previewWorker = nullptr;
     std::atomic<bool> previewBusy{false}; // ein Rahmen liegt beim PreviewWorker
+    // Messbilder und Dauerprüfung (ADR 0013): Pool des Hubs; das Gate begrenzt die Rahmen, die eine Aufgabe
+    // noch nicht zurückgegeben hat, und lässt free() warten, bis keine Aufgabe mehr einen Rahmen hält.
+    LevelCheckPool* checkPool = nullptr;
+    std::shared_ptr<FrameCheckGate> checkGate;
 #ifdef ST2110_WITH_SVT_JPEGXS
     // Nur vom PreviewWorker benutzt: Decoder und Kopie des Codestreams (MTL bekommt den Puffer sofort
     // zurück).
@@ -919,6 +928,25 @@ struct FlowSession {
             !self->previewBusy.exchange(true)) {
             self->previewWorker->push({self, frame, meta->frame_total_size, meta->width, meta->height});
             return 0;
+        }
+        // Messbild oder Dauerprüfung fällig: Die Aufgabe im Pool kopiert den Rahmen, gibt ihn sofort zurück
+        // und wertet die Kopie aus. Hier wird nur entschieden (kurze Sperren, kein Warten). Beschädigte
+        // Bilder werden nicht geprüft: fehlende Pakete erschienen sonst als Pegelfehler.
+        if (self->checkPool != nullptr && meta->status != ST_FRAME_STATUS_CORRUPTED) {
+            FrameCheckSource source;
+            const size_t bytes = meta->frame_total_size;
+            const uint32_t width = meta->width;
+            const uint32_t height = meta->height;
+            source.copy = [frame, bytes, width, height](std::vector<uint8_t>& buffer, ScopeFrame& copy) {
+                return copyRfc4175Frame(frame, bytes, width, height, buffer, copy);
+            };
+            st20_rx_handle handle = self->video;
+            source.release = [handle, frame] { st20_rx_put_framebuff(handle, frame); };
+            if (submitFrameCheck(*self->checkPool, self->checkGate, self->monitor, self->monitor->clockNow(),
+                                 self->monitor->config().video->format.color,
+                                 std::move(source)) == FrameCheckResult::Submitted) {
+                return 0;
+            }
         }
         // Bildinhalt wird nicht gebraucht: sofort zurückgeben.
         st20_rx_put_framebuff(self->video, frame);
@@ -1040,9 +1068,13 @@ struct FlowSession {
 #endif
 
     void free() {
-        // Liegt noch ein Rahmen beim PreviewWorker, erst dessen Rückgabe abwarten.
+        // Liegt noch ein Rahmen beim PreviewWorker oder im Prüfpool, erst dessen Rückgabe abwarten.
         while (previewBusy.load()) {
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        }
+        if (checkGate) {
+            checkGate->close();
+            checkGate->drain();
         }
         if (hbrmt != nullptr) {
             hbrmtStop = true;
@@ -1297,7 +1329,9 @@ struct MtlSource::Impl {
             ops.fmt = toMtlFmt(v.format.pixel);
             ops.packing = toMtlPacking(v.packing);
             ops.payload_type = v.payloadType;
-            ops.framebuff_cnt = 4; // einer kann kurz beim PreviewWorker liegen
+            // Puffer: einer im Empfang, einer kann beim PreviewWorker liegen, bis zu kCheckHeldFrames im
+            // Prüfpool (nur für die Dauer der Kopie, UHD rund 3 ms), der Rest als Reserve.
+            ops.framebuff_cnt = kVideoFrameBuffers;
             ops.notify_frame_ready = &FlowSession::onVideoFrame;
             ops.flags = ST20_RX_FLAG_TIMING_PARSER_META | ST20_RX_FLAG_RECEIVE_INCOMPLETE_FRAME;
 #ifdef ST20_RX_TP_PACKET_HOOK
@@ -1309,6 +1343,8 @@ struct MtlSource::Impl {
                     "st20_rx_create fehlgeschlagen (Format, Adresse oder Queues prüfen; Details im MTL-Log).";
                 return false;
             }
+            // Messbilder und Dauerprüfung lesen bisher nur RFC 4175 YCbCr 4:2:2 10 Bit (weitere: Schritt 7).
+            session.monitor->scope().setSupported(v.format.pixel.isDefault());
             return true;
         }
         if (c.anc) {
@@ -1585,6 +1621,8 @@ std::string MtlSource::addFlow(const FlowConfig& flow, std::string& error) {
     auto session = std::make_unique<FlowSession>();
     session->monitor = monitor;
     session->previewWorker = impl_->previewWorker.get();
+    session->checkPool = &impl_->hub.levelPool();
+    session->checkGate = std::make_shared<FrameCheckGate>(kCheckHeldFrames);
     std::lock_guard lock(impl_->mutex);
     if (!impl_->openSession(*session, error)) {
         session->free();

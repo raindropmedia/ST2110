@@ -3,7 +3,9 @@
 - Status: vorgeschlagen (Entwurf; umgesetzt: Schritt 1 Kolorimetrie aus dem SDP, `src/core/Colorimetry`; Schritt 2
   Kern `src/core/VideoScope` mit Tests; Schritt 3 `src/core/ScopeMonitor`, `GET /api/scope`, Demo mit Störung
   „Pegelfehler“ und Tab „Waveform/Vektor“; Schritt 4 Paraden, RGB-Overlay und Zeilenwahl im Vorschaubild;
-  Schritt 5 Dauerprüfung `src/core/LevelCheck`, `LevelCheckPool`, in Snapshot, Bericht, Ereignissen und Demo)
+  Schritt 5 Dauerprüfung `src/core/LevelCheck`, `LevelCheckPool`, in Snapshot, Bericht, Ereignissen und Demo;
+  Schritt 6 ohne Hardware: `src/core/FrameCheck`, Anbindung von MTL und NDI, gegen die Header gebaut; Messung auf
+  der E830 und Abgleich mit einem Referenzgerät stehen aus)
 - Datum: 2026-12-07
 
 ## Kontext
@@ -106,8 +108,22 @@ Ausgangslage im Code:
 
 ### MTL-Pfad
 
-- Der `PreviewWorker` berechnet die Scopes aus dem Rahmen, **bevor** er ihn zurückgibt; erst danach folgt die
-  JPEG-Kodierung der Vorschau. Beschädigte Bilder (`ST_FRAME_STATUS_CORRUPTED`) werden nicht ausgewertet, aber gezählt.
+- **Ein Weg für Messbild und Dauerprüfung** (`submitFrameCheck`, `src/core/FrameCheck`): Der Rückruf von MTL
+  entscheidet nur (Messbild reserviert über `ScopeMonitor::claim`, Dauerprüfung über `levelCheckStart`) und gibt
+  den Rahmen an den Pool; ist kein Thread frei, geht er sofort zurück und das Bild zählt als ausgelassen. Die
+  Aufgabe kopiert den Rahmen, gibt ihn sofort mit `st20_rx_put_framebuff` zurück (wie der `PreviewWorker`, aus einem
+  anderen Thread) und wertet die Kopie aus. Ein fälliges Messbild liefert zugleich die Pegelzähler der
+  Dauerprüfung. Der Pool hat auch mit `--level-check off` mindestens einen Thread, weil die Messbilder ihn nutzen.
+  (Der ursprüngliche Plan, die Scopes im `PreviewWorker` zu rechnen, hätte den Rahmen für die ganze Auswertung
+  gehalten.)
+- **Puffer:** `framebuff_cnt` 6 statt 4 je Videositzung (einer im Empfang, einer beim `PreviewWorker`, bis zu drei
+  im Pool für die Dauer der Kopie, `FrameCheckGate`); bei UHD 4:2:2 10 Bit kostet das je Flow rund 40 MB
+  Hugepages mehr (6 × 20,7 MB). `free()` schließt das Gate und wartet, bis keine Aufgabe mehr einen Rahmen hält.
+- Die Vorschau hat Vorrang: Nimmt der `PreviewWorker` ein Bild, wird es nicht geprüft (höchstens ein Bild je
+  Vorschaubild). Beschädigte Bilder (`ST_FRAME_STATUS_CORRUPTED`) werden nicht geprüft: Fehlende Pakete erschienen
+  sonst als Pegelfehler. Halbbilder werden einzeln geprüft (Zeilen aus der Rahmengröße).
+- Der Rückruf legt je geprüftem Bild zwei kleine `std::function` an und sperrt Pool und Monitor kurz; das ist auf
+  der E830 zu messen (Schritt 6, `docs/MESSUNGEN.md`).
 - JPEG XS: Für Scopes wird in voller Auflösung dekodiert (ohne `proxy_mode`), sonst wäre die Auswertung wieder
   verkleinert. Die Dauerprüfung bei JPEG XS ist wegen des Dekodieraufwands zunächst aus.
 - Weitere Pixelformate (4:2:0, 4:4:4, RGB, 8/12/16 Bit) brauchen einen Leser vom Transportformat in planare Ebenen;
@@ -115,6 +131,10 @@ Ausgangslage im Code:
 
 ### NDI (ADR 0012)
 
+- Messbild und Dauerprüfung über `submitFrameCheck` wie bei MTL, aber mit Kopie im Empfangsthread: Die
+  Dokumentation des SDK sagt nicht, ob `NDIlib_recv_free_video_v2` auf einem anderen Thread erlaubt ist. Kopiert
+  wird nur, wenn der Pool die Aufgabe annehmen wird (`LevelCheckPool::wouldAccept`); danach gibt der Empfangsthread
+  das Bild wie gewohnt frei.
 - NDI liefert keine Pakete, sondern vom SDK dekodierte Bilder. Die Scopes zeigen deshalb das Bild **nach dem
   NDI-Codec** (SpeedHQ bzw. NDI|HX), nicht das Transportsignal. Das ist dasselbe, was ein NDI-Messgerät sieht.
 - Eingänge: UYVY mit 8 Bit und BGRA (so bestellt der Empfänger, `NDIlib_recv_color_format_UYVY_BGRA`). Quellen mit

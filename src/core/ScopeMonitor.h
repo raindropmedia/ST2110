@@ -58,13 +58,19 @@ class ScopeMonitor {
   public:
     static constexpr double kKeepAliveSec = 3.0;
     static constexpr double kMaxFps = 10.0;
+    static constexpr double kClaimTimeoutSec = 1.0;
 
     void request(double nowSec, const ScopeSettings& settings);
     ScopeSettings settings() const;
     bool due(double nowSec) const;
-    // Wertet das Bild mit den aktuellen Einstellungen aus (außerhalb der Sperre) und legt das Ergebnis ab.
-    // false bei ungültigem Bild.
-    bool process(const ScopeFrame& frame, const ColorInfo& color, double nowSec);
+    // Wie due(), reserviert die Auswertung aber für ein Bild, das noch im Pool wartet: Bis process() oder
+    // cancelClaim() (höchstens kClaimTimeoutSec) ist keine weitere fällig.
+    bool claim(double nowSec);
+    void cancelClaim();
+    // Wertet das Bild mit den aktuellen Einstellungen aus (außerhalb der Sperre) und legt das Ergebnis ab;
+    // levels erhält die Pegelzähler derselben Auswertung (für die Dauerprüfung). false bei ungültigem Bild.
+    bool process(const ScopeFrame& frame, const ColorInfo& color, double nowSec,
+                 LevelStats* levels = nullptr);
     ScopeSnapshot latest() const;
     // Long Polling wie VideoPreview::waitNewer.
     ScopeSnapshot waitNewer(uint64_t afterSequence, double timeoutSec) const;
@@ -74,10 +80,14 @@ class ScopeMonitor {
     bool supported() const { return supported_; }
 
   private:
+    bool dueLocked(double nowSec) const;
+
     mutable std::mutex mutex_;
     mutable std::condition_variable newResult_;
     double requestedAt_ = -1e9;
     double lastPut_ = -1e9;
+    bool claimed_ = false;
+    double claimedAt_ = -1e9;
     uint64_t sequence_ = 0;
     ScopeSettings settings_;
     ScopeSnapshot snapshot_;

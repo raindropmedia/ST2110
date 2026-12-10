@@ -39,6 +39,7 @@ add_library(st2110_core STATIC
     src/core/ScopeMonitor.cpp
     src/core/LevelCheck.cpp
     src/core/LevelCheckPool.cpp
+    src/core/FrameCheck.cpp
     src/core/PixelFormat.cpp
     src/core/Preview.cpp
     src/core/Options.cpp

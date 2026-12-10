@@ -33,34 +33,43 @@ bool LevelCheckPool::idle() const {
     return !stop_ && busy_ + pending_.size() < workers_.size();
 }
 
-bool LevelCheckPool::tryRun(const std::string& key, std::function<void()> task) {
+bool LevelCheckPool::admitLocked(const std::string& key) {
     constexpr auto kActiveWindow = std::chrono::seconds(1);
-    {
-        std::lock_guard lock(mutex_);
-        if (stop_ || workers_.empty()) {
+    if (stop_ || workers_.empty()) {
+        return false;
+    }
+    if (!key.empty()) {
+        const auto now = SteadyClock::now();
+        shares_[key].lastOffer = now;
+        size_t active = 0;
+        for (auto it = shares_.begin(); it != shares_.end();) {
+            if (now - it->second.lastOffer > kActiveWindow) {
+                if (it->second.running == 0) {
+                    it = shares_.erase(it);
+                    continue;
+                }
+            } else {
+                ++active;
+            }
+            ++it;
+        }
+        const size_t cap = std::max<size_t>(1, (workers_.size() + active - 1) / active);
+        if (shares_[key].running >= cap) {
             return false;
         }
-        if (!key.empty()) {
-            const auto now = SteadyClock::now();
-            shares_[key].lastOffer = now;
-            size_t active = 0;
-            for (auto it = shares_.begin(); it != shares_.end();) {
-                if (now - it->second.lastOffer > kActiveWindow) {
-                    if (it->second.running == 0) {
-                        it = shares_.erase(it);
-                        continue;
-                    }
-                } else {
-                    ++active;
-                }
-                ++it;
-            }
-            const size_t cap = std::max<size_t>(1, (workers_.size() + active - 1) / active);
-            if (shares_[key].running >= cap) {
-                return false;
-            }
-        }
-        if (busy_ + pending_.size() >= workers_.size()) {
+    }
+    return busy_ + pending_.size() < workers_.size();
+}
+
+bool LevelCheckPool::wouldAccept(const std::string& key) {
+    std::lock_guard lock(mutex_);
+    return admitLocked(key);
+}
+
+bool LevelCheckPool::tryRun(const std::string& key, std::function<void()> task) {
+    {
+        std::lock_guard lock(mutex_);
+        if (!admitLocked(key)) {
             return false;
         }
         if (!key.empty()) {

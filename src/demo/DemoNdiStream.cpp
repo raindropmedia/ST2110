@@ -1,9 +1,9 @@
 #include "demo/DemoNdiStream.h"
 
+#include "core/FrameCheck.h"
 #include "core/Preview.h"
 #include "core/TestSignal.h"
 #include "core/VideoScope.h"
-#include "demo/DemoLevelCheck.h"
 
 #include <chrono>
 #include <cstring>
@@ -20,16 +20,13 @@ constexpr uint16_t kChannels = 2;
 } // namespace
 
 DemoNdiStream::DemoNdiStream(std::shared_ptr<FlowMonitor> monitor, const std::atomic<bool>* glitch,
-                             const std::atomic<bool>* levelFault, LevelCheckPool* levelPool)
-    : monitor_(std::move(monitor)), glitch_(glitch), levelFault_(levelFault), levelPool_(levelPool) {
+                             LevelCheckPool& pool, const std::atomic<bool>* levelFault)
+    : monitor_(std::move(monitor)), glitch_(glitch), levelFault_(levelFault), pool_(&pool) {
     monitor_->setPreviewSupported(true);
     monitor_->scope().setSupported(true);
     monitor_->audioPreview().configure(kSampleRate, kChannels);
     thread_ = std::thread([this] { run(); });
-    scopeThread_ = std::thread([this] { runScope(); });
-    if (levelPool_ != nullptr) {
-        levelThread_ = std::thread([this] { runLevels(); });
-    }
+    checkThread_ = std::thread([this] { runChecks(); });
 }
 
 DemoNdiStream::~DemoNdiStream() {
@@ -37,49 +34,19 @@ DemoNdiStream::~DemoNdiStream() {
     if (thread_.joinable()) {
         thread_.join();
     }
-    if (scopeThread_.joinable()) {
-        scopeThread_.join();
-    }
-    if (levelThread_.joinable()) {
-        levelThread_.join();
+    if (checkThread_.joinable()) {
+        checkThread_.join();
     }
 }
 
-void DemoNdiStream::runScope() {
-    // Eigener Thread: die Auswertung eines 1080p-Bildes dauert länger als eine Bildperiode.
+void DemoNdiStream::runChecks() {
+    // Messbilder und Dauerprüfung wie im NDI-Empfänger: je Bild submitFrameCheck mit Kopie im Aufrufer
+    // (hier: Testbild als UYVY 8 Bit zeichnen), nur wenn der Pool die Aufgabe annimmt.
     constexpr uint32_t kWidth = 1920;
     constexpr uint32_t kHeight = 1080;
     PlanarPatternGenerator generator(kWidth, kHeight, false, 8, kPatternVariant);
     std::vector<uint16_t> y(generator.lumaSamples()), cb(generator.chromaSamples()),
         cr(generator.chromaSamples());
-    std::vector<uint8_t> uyvy(static_cast<size_t>(kWidth) * 2 * kHeight);
-    const ColorInfo color = ndiColorInfo(kWidth, kHeight, false);
-    while (!stop_) {
-        const double now = monitor_->clockNow();
-        if (!monitor_->scope().due(now)) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(5));
-            continue;
-        }
-        generator.render(y.data(), cb.data(), cr.data(), now);
-        planarToUyvy8(y.data(), cb.data(), cr.data(), kWidth, kHeight, 8, uyvy.data(), kWidth * 2);
-        if (levelFault_ != nullptr && levelFault_->load()) {
-            drawLevelFaultsUyvy8(uyvy.data(), kWidth, kHeight);
-        }
-        ScopeFrame frame;
-        frame.layout = ScopeLayout::Uyvy8;
-        frame.width = kWidth;
-        frame.height = kHeight;
-        frame.data = uyvy.data();
-        monitor_->scope().process(frame, color, now);
-    }
-}
-
-void DemoNdiStream::runLevels() {
-    // Dauerprüfung je Bild über den Pool des Hubs; das Bild entsteht in der Aufgabe (Puffer je Thread).
-    constexpr uint32_t kWidth = 1920;
-    constexpr uint32_t kHeight = 1080;
-    auto generator =
-        std::make_shared<const PlanarPatternGenerator>(kWidth, kHeight, false, 8, kPatternVariant);
     const ColorInfo color = ndiColorInfo(kWidth, kHeight, false);
     const double period = 1.0 / kRate;
     double next = 0;
@@ -89,27 +56,25 @@ void DemoNdiStream::runLevels() {
             std::this_thread::sleep_for(std::chrono::duration<double>(std::max(next - now, 0.0005)));
             continue;
         }
-        next = std::max(next + period, now - period);
+        next = std::max(next + period, now - period); // nach Pausen nicht nachholen
         const bool fault = levelFault_ != nullptr && levelFault_->load();
-        submitLevelCheck(*levelPool_, monitor_, now, [generator, color, fault, now](LevelStats& stats) {
-            thread_local std::vector<uint16_t> y, cb, cr;
-            thread_local std::vector<uint8_t> uyvy;
-            y.resize(generator->lumaSamples());
-            cb.resize(generator->chromaSamples());
-            cr.resize(generator->chromaSamples());
-            uyvy.resize(static_cast<size_t>(kWidth) * 2 * kHeight);
-            generator->render(y.data(), cb.data(), cr.data(), now);
-            planarToUyvy8(y.data(), cb.data(), cr.data(), kWidth, kHeight, 8, uyvy.data(), kWidth * 2);
+        FrameCheckSource source;
+        source.copyInCaller = true;
+        source.copy = [&](std::vector<uint8_t>& buffer, ScopeFrame& frame) {
+            generator.render(y.data(), cb.data(), cr.data(), now);
+            buffer.resize(static_cast<size_t>(kWidth) * 2 * kHeight);
+            planarToUyvy8(y.data(), cb.data(), cr.data(), kWidth, kHeight, 8, buffer.data(), kWidth * 2);
             if (fault) {
-                drawLevelFaultsUyvy8(uyvy.data(), kWidth, kHeight);
+                drawLevelFaultsUyvy8(buffer.data(), kWidth, kHeight);
             }
-            ScopeFrame frame;
+            frame = ScopeFrame{};
             frame.layout = ScopeLayout::Uyvy8;
             frame.width = kWidth;
             frame.height = kHeight;
-            frame.data = uyvy.data();
-            return countLevels(frame, color, stats);
-        });
+            frame.data = buffer.data();
+            return true;
+        };
+        submitFrameCheck(*pool_, nullptr, monitor_, now, color, std::move(source));
     }
 }
 

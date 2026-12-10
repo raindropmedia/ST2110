@@ -37,6 +37,7 @@ std::unique_ptr<TxBackend::Session> NdiSystem::openSender(const FlowConfig&, std
 
 #else // ST2110_WITH_NDI
 
+#include "core/FrameCheck.h"
 #include "core/FrameRate.h"
 #include "core/NetworkInfo.h"
 #include "core/Preview.h"
@@ -94,7 +95,8 @@ namespace {
 
 class Receiver {
   public:
-    explicit Receiver(std::shared_ptr<FlowMonitor> monitor) : monitor_(std::move(monitor)) {}
+    Receiver(std::shared_ptr<FlowMonitor> monitor, LevelCheckPool& pool)
+        : monitor_(std::move(monitor)), pool_(pool) {}
     ~Receiver() { stop(); }
 
     bool start(std::string& error) {
@@ -112,6 +114,7 @@ class Receiver {
             return false;
         }
         monitor_->setPreviewSupported(true);
+        monitor_->scope().setSupported(true); // UYVY und BGRA liest der Kern (ADR 0013)
         interface_ = defaultRouteInterface();
         thread_ = std::thread([this] { run(); });
         return true;
@@ -167,6 +170,7 @@ class Receiver {
                         preview.put(std::move(image), monitor_->clockNow());
                     }
                 }
+                checkFrame(report, video);
                 NDIlib_recv_free_video_v2(recv_, &video);
                 break;
             }
@@ -234,7 +238,26 @@ class Receiver {
         }
     }
 
+    // Messbild und Dauerprüfung (ADR 0013): Das SDK sagt nicht, ob ein Bild auf einem anderen Thread
+    // freigegeben werden darf. Deshalb kopiert dieser Thread das Bild (nur wenn der Pool die Aufgabe
+    // annimmt; 1080p UYVY rund 4 MB) und gibt es danach wie gewohnt selbst frei.
+    void checkFrame(const NdiVideoReport& report, const NDIlib_video_frame_v2_t& video) {
+        if (video.p_data == nullptr || video.line_stride_in_bytes <= 0) {
+            return;
+        }
+        const bool bgra = std::strncmp(report.fourcc, "BGR", 3) == 0;
+        FrameCheckSource source;
+        source.copyInCaller = true;
+        source.copy = [&](std::vector<uint8_t>& buffer, ScopeFrame& frame) {
+            return copyNdiFrame(report.fourcc, video.p_data, static_cast<size_t>(video.line_stride_in_bytes),
+                                report.width, report.height, buffer, frame);
+        };
+        submitFrameCheck(pool_, nullptr, monitor_, monitor_->clockNow(),
+                         ndiColorInfo(report.width, report.height, bgra), std::move(source));
+    }
+
     std::shared_ptr<FlowMonitor> monitor_;
+    LevelCheckPool& pool_;
     NDIlib_recv_instance_t recv_ = nullptr;
     std::string interface_;
     std::atomic<bool> stopping_{false};
@@ -420,7 +443,7 @@ std::unique_ptr<NdiSystem> NdiSystem::create(MonitorHub& hub, const std::string&
 }
 
 bool NdiSystem::addReceiver(const std::shared_ptr<FlowMonitor>& monitor, std::string& error) {
-    auto receiver = std::make_unique<Receiver>(monitor);
+    auto receiver = std::make_unique<Receiver>(monitor, impl_->hub->levelPool());
     if (!receiver->start(error)) {
         return false;
     }

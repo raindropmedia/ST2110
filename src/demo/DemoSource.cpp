@@ -1,12 +1,12 @@
 #include "demo/DemoSource.h"
 
 #include "core/AncAnalyzer.h"
+#include "core/FrameCheck.h"
 #include "core/HbrmtAnalyzer.h"
 #include "core/JpegXs.h"
 #include "core/Preview.h"
 #include "core/TestSignal.h"
 #include "core/VideoScope.h"
-#include "demo/DemoLevelCheck.h"
 
 #include <algorithm>
 #include <arpa/inet.h>
@@ -213,7 +213,7 @@ DemoSource::DemoSource(const Options& options, MonitorHub& hub) : hub_(hub) {
     hub_.addEvent("info", "Demo gestartet: synthetische Flows ohne Karte");
     thread_ = std::thread([this] { run(); });
     previewThread_ = std::thread([this] { previewLoop(); });
-    levelThread_ = std::thread([this] { levelLoop(); });
+    frameCheckThread_ = std::thread([this] { frameCheckLoop(); });
 }
 
 DemoSource::~DemoSource() {
@@ -224,8 +224,8 @@ DemoSource::~DemoSource() {
     if (previewThread_.joinable()) {
         previewThread_.join();
     }
-    if (levelThread_.joinable()) {
-        levelThread_.join();
+    if (frameCheckThread_.joinable()) {
+        frameCheckThread_.join();
     }
 }
 
@@ -237,7 +237,7 @@ std::string DemoSource::addFlow(const FlowConfig& flow, std::string& error) {
     std::lock_guard lock(mutex_);
     if (flow.ndi) { // NDI: eigener Strom, nicht im simulierten ST-2110-Netz
         ndiStreams_.push_back(
-            std::make_unique<DemoNdiStream>(monitor, &glitch_, &levelFault_, &hub_.levelPool()));
+            std::make_unique<DemoNdiStream>(monitor, &glitch_, hub_.levelPool(), &levelFault_));
         return monitor->id();
     }
     // Läuft der Flow schon im simulierten Netz, nur den Monitor anhängen.
@@ -501,17 +501,8 @@ void DemoSource::previewLoop() {
         VideoFormat format;
         int index;
         bool glitch;
-        bool image; // Vorschaubild fällig
-        bool scope; // Messbild fällig
     };
-    // Testbilder im Transportformat für die Messbilder, je Flow (bleiben bis zum Ende der Schleife)
-    struct ScopeSource {
-        VideoFormat format;
-        int variant = 0; // wie im Vorschaubild (Lage der Farbbalken)
-        std::unique_ptr<PixelPatternGenerator> generator;
-        std::vector<uint8_t> frame;
-    };
-    std::map<std::string, ScopeSource> scopeSources;
+    // Messbilder entstehen in frameCheckLoop() über denselben Weg wie die Dauerprüfung (submitFrameCheck).
     while (!stop_) {
         // Eigene, kurze Sperre: mutex_ hält der Paketgenerator je Takt lange.
         std::vector<Job> jobs;
@@ -519,41 +510,12 @@ void DemoSource::previewLoop() {
             std::lock_guard lock(previewMutex_);
             for (const auto& t : previewTargets_) {
                 const double now = t.monitor->clockNow();
-                const bool image = t.monitor->videoPreview().due(now);
-                const bool scope = t.monitor->scope().supported() && t.monitor->scope().due(now);
-                if (image || scope) {
-                    jobs.push_back({t.monitor, t.format, t.index, glitch_.load(), image, scope});
+                if (t.monitor->videoPreview().due(now)) {
+                    jobs.push_back({t.monitor, t.format, t.index, glitch_.load()});
                 }
             }
         }
         for (const auto& job : jobs) {
-            if (job.scope) {
-                ScopeSource& src = scopeSources[job.monitor->id()];
-                const VideoFormat& f = job.format;
-                if (!src.generator || src.format.width != f.width || src.format.height != f.height ||
-                    src.format.interlaced != f.interlaced || src.variant != job.index) {
-                    src.format = f;
-                    src.variant = job.index;
-                    src.generator = std::make_unique<PixelPatternGenerator>(f.pixel, f.width, f.height,
-                                                                            f.interlaced, job.index);
-                    src.frame.assign(src.generator->frameBytes(), 0);
-                }
-                const double now = job.monitor->clockNow();
-                src.generator->render(src.frame.data(), now);
-                const uint32_t lines = src.generator->linesPerFrame();
-                if (levelFault_) {
-                    drawLevelFaultsRfc4175(src.frame.data(), f.width, lines);
-                }
-                ScopeFrame frame;
-                frame.layout = ScopeLayout::Rfc4175Ycbcr422_10;
-                frame.width = f.width;
-                frame.height = lines;
-                frame.data = src.frame.data();
-                job.monitor->scope().process(frame, f.color, now);
-            }
-            if (!job.image) {
-                continue;
-            }
             auto& preview = job.monitor->videoPreview();
             const PreviewSettings settings = preview.settings();
             const double now = job.monitor->clockNow();
@@ -573,9 +535,10 @@ void DemoSource::previewLoop() {
     }
 }
 
-void DemoSource::levelLoop() {
-    // Dauerprüfung: je Videoflow ein Bild je Bildperiode an den Pool des Hubs. Das Bild entsteht erst in
-    // der Aufgabe (eigener Puffer je Thread), Generator und Monitor teilt sie über shared_ptr.
+void DemoSource::frameCheckLoop() {
+    // Messbilder und Dauerprüfung wie im MTL-Pfad: je Videoflow ein Bild je Bildperiode an submitFrameCheck.
+    // Das Bild entsteht erst in der Aufgabe (eigener Puffer je Thread), Generator und Monitor teilt sie über
+    // shared_ptr.
     struct Source {
         VideoFormat format;
         int variant = 0;
@@ -612,22 +575,24 @@ void DemoSource::levelLoop() {
                 const bool fault = levelFault_;
                 const ColorInfo color = f.color;
                 const uint32_t width = f.width;
-                submitLevelCheck(pool, t.monitor, now,
-                                 [generator = src.generator, color, width, fault, now](LevelStats& stats) {
-                                     thread_local std::vector<uint8_t> buffer;
-                                     buffer.resize(generator->frameBytes());
-                                     generator->render(buffer.data(), now);
-                                     const uint32_t lines = generator->linesPerFrame();
-                                     if (fault) {
-                                         drawLevelFaultsRfc4175(buffer.data(), width, lines);
-                                     }
-                                     ScopeFrame frame;
-                                     frame.layout = ScopeLayout::Rfc4175Ycbcr422_10;
-                                     frame.width = width;
-                                     frame.height = lines;
-                                     frame.data = buffer.data();
-                                     return countLevels(frame, color, stats);
-                                 });
+                // Wie ein empfangener Rahmen: die „Kopie“ zeichnet das Testbild im Transportformat.
+                FrameCheckSource source;
+                source.copy = [generator = src.generator, width, fault, now](std::vector<uint8_t>& buffer,
+                                                                             ScopeFrame& frame) {
+                    buffer.resize(generator->frameBytes());
+                    generator->render(buffer.data(), now);
+                    const uint32_t lines = generator->linesPerFrame();
+                    if (fault) {
+                        drawLevelFaultsRfc4175(buffer.data(), width, lines);
+                    }
+                    frame = ScopeFrame{};
+                    frame.layout = ScopeLayout::Rfc4175Ycbcr422_10;
+                    frame.width = width;
+                    frame.height = lines;
+                    frame.data = buffer.data();
+                    return true;
+                };
+                submitFrameCheck(pool, nullptr, t.monitor, now, color, std::move(source));
             }
             wait = std::min(wait, std::max(0.0, src.next - now));
             active[t.monitor->id()] = std::move(src);

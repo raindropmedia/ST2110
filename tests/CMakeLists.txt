@@ -20,6 +20,7 @@ add_executable(st2110_tests
     test_test_signal.cpp
     test_video_scope.cpp
     test_level_check.cpp
+    test_frame_check.cpp
     test_video_timing.cpp
     ../src/demo/DemoSystemProbe.cpp
 )

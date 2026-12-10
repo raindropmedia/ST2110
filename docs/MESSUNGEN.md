@@ -124,6 +124,27 @@ Kernel 7.0, MTL v26.09, DPDK 26.07, Switch MikroTik CRS309 ohne PTP-Funktion, Gr
 - **`--lcores 2,3`:** MTL übergibt `-l 0,2,3` und DPDK nummeriert die Kerne neu (`--remap-lcore-ids`); „lcore 1“ im
   Log ist damit CPU 2. Ohne die Angabe lief der Scheduler auf CPU 1, die nicht isoliert war.
 
+## Anleitung: Messbilder und Dauerprüfung auf der E830 (ADR 0013, Schritt 6)
+
+Aufbau wie bei der ersten Messung: Testsender auf Port 1, Empfang auf Port 0, PTP über den Switch.
+
+1. **Neu bauen und starten.** Mit MTL (und, falls vorhanden, SVT-JPEG-XS und NDI SDK) bauen, den Testsender mit
+   `1920x1080p50` und denselben Flow als Empfang anlegen. Erwartung: Der Tab „Waveform/Vektor“ zeigt das Testbild,
+   die Karte „Dauerprüfung“ meldet „eingehalten“.
+2. **Ohne Störung des Datenpfads?** Je 5 min mit `--level-check off` und mit `--level-check all` messen, dabei
+   Tab „Waveform/Vektor“ und „Vorschau“ offen lassen. Vergleichen: Verluste, beschädigte und verworfene Bilder
+   (Pakete, `counters`), Cinst/VRX/FPT-Verteilung im Tab „Video ST 2110-21“. Erwartung: kein Unterschied.
+3. **Prüfdichte.** `checkedFps` und Anteil `skippedFrames` (Karte „Dauerprüfung“ bzw. JSON-Bericht) für
+   `--level-threads 2`, `4` und `6`; einmal mit einem 1080p50-Flow, einmal mit zwei, wenn möglich mit UHD50
+   (Hugepages: je UHD-Flow rund 125 MB für die Rahmenpuffer). Mit `top -H` die Auslastung der Prüfthreads
+   (nice 10) und der MTL-Kerne festhalten.
+4. **Pegelfehler erkennen.** Einen Sender mit bekannten Grenzverletzungen (Testbild des Monitors mit Störung
+   „Pegelfehler“ gibt es bisher nur in der Demo; sonst Referenzgerät oder Datei) senden und prüfen, dass Gamut und
+   Y′ nach 2 s als Warnung erscheinen und nach dem Ende als Info.
+5. **Abgleich mit einem Referenzgerät** (PRISM, QxL): siehe Prüffrage 6.
+
+Ergebnis als neuer Abschnitt unter „Ergebnisse“ mit der Vorlage oben.
+
 ## Offene Prüffragen
 
 Aus dem Quelltext von MTL v26.09 abgeleitet, auf Hardware und gegen EBU LIST zu bestätigen:

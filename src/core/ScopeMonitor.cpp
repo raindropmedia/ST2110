@@ -106,12 +106,34 @@ ScopeSettings ScopeMonitor::settings() const {
     return settings_;
 }
 
-bool ScopeMonitor::due(double now) const {
-    std::lock_guard lock(mutex_);
+bool ScopeMonitor::dueLocked(double now) const {
+    if (claimed_ && now - claimedAt_ < kClaimTimeoutSec) {
+        return false;
+    }
     return now - requestedAt_ < kKeepAliveSec && now >= lastPut_ + 1.0 / settings_.fps - 1e-6;
 }
 
-bool ScopeMonitor::process(const ScopeFrame& frame, const ColorInfo& color, double now) {
+bool ScopeMonitor::due(double now) const {
+    std::lock_guard lock(mutex_);
+    return dueLocked(now);
+}
+
+bool ScopeMonitor::claim(double now) {
+    std::lock_guard lock(mutex_);
+    if (!dueLocked(now)) {
+        return false;
+    }
+    claimed_ = true;
+    claimedAt_ = now;
+    return true;
+}
+
+void ScopeMonitor::cancelClaim() {
+    std::lock_guard lock(mutex_);
+    claimed_ = false;
+}
+
+bool ScopeMonitor::process(const ScopeFrame& frame, const ColorInfo& color, double now, LevelStats* levels) {
     const ScopeSettings settings = this->settings();
     ScopeRequest request;
     request.components = 0;
@@ -124,7 +146,11 @@ bool ScopeMonitor::process(const ScopeFrame& frame, const ColorInfo& color, doub
     request.vectorGain = settings.gain;
     ScopeResult result;
     if (!analyzeScope(frame, color, request, result)) {
+        cancelClaim();
         return false;
+    }
+    if (levels != nullptr) {
+        *levels = result.levels;
     }
     ScopeSnapshot s;
     for (ScopeView v : settings.views) {
@@ -143,6 +169,7 @@ bool ScopeMonitor::process(const ScopeFrame& frame, const ColorInfo& color, doub
         std::lock_guard lock(mutex_);
         s.sequence = ++sequence_;
         snapshot_ = std::move(s);
+        claimed_ = false;
         const double interval = 1.0 / settings_.fps;
         lastPut_ = now - lastPut_ < 2 * interval ? lastPut_ + interval : now;
     }
